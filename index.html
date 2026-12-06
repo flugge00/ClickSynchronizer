@@ -201,6 +201,33 @@
             <button type="button" data-sound="wood">Wood</button>
             <button type="button" data-sound="tick">Tick</button>
           </div>
+          <div class="seg">
+            <button type="button" data-sound="cowbell">Cowbell</button>
+            <button type="button" data-sound="clave">Clave</button>
+          </div>
+          <p class="muted small">
+            Wood, Cowbell and Clave are recordings of real instruments: they sound like part of the
+            band and are easy to groove with. Cowbell cuts through best.
+          </p>
+        </div>
+
+        <div class="field">
+          <span class="label">Subdivision sound</span>
+          <div id="subSound" class="seg">
+            <button type="button" data-subsound="same">Same</button>
+            <button type="button" data-subsound="shaker">Shaker</button>
+            <button type="button" data-subsound="cabasa">Cabasa</button>
+            <button type="button" data-subsound="tambourine">Tamb</button>
+          </div>
+          <p class="muted small">
+            What plays between the beats when a subdivision is picked. Shaker, Cabasa (crisper) or Tambourine runs as a steady
+            layer under the beat sound, like a percussionist. Try Cowbell with Shaker on eighths.
+          </p>
+        </div>
+
+        <div class="field">
+          <span class="label">Subdivision volume <output id="subLevelOut"></output></span>
+          <input id="subLevel" type="range" min="0" max="1" step="0.05" aria-label="Subdivision volume" />
         </div>
 
         <div class="field">

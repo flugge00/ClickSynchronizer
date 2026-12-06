@@ -14,7 +14,9 @@ A metronome that keeps a whole group on the **same, tightly synced click**, each
 ## Sound
 
 - **Volume goes to 300%.** Each click is rendered in advance into a short buffer. 100% is a clean click at full scale. Above that, the click is driven into a soft limiter. The peak can't go past what the phone can output, but the click holds its full level for longer and gets denser, so it is much louder in practice.
-- **Sounds.** *Sharp* (the default: a square-ish 2 kHz click with a crisp edge, made to cut through a band), *Beep*, *Wood* and *Tick*.
+- **Sounds.** The default is *Cowbell* on the beats with a *Shaker* on the eighth notes, a setup that sounds like part of the band. *Sharp* (a square-ish 2 kHz click with a crisp edge, made to cut through a band), *Beep* and *Tick* are synthesised electronic clicks. *Wood* (woodblock), *Cowbell* and *Clave* are recordings of real instruments, which sound like part of the band and are easier to groove with. Cowbell cuts through best.
+- **Subdivision sound** (per device). *Same* plays a lower, softer copy of the beat sound between the beats. *Shaker*, *Cabasa* (crisper) and *Tamb* (tambourine) run as their own steady layer on every subdivision, a little louder on the beat, under the beat sound, the way a percussionist would play. Cowbell on the beats with a shaker on eighths is a common click setup in studios. **Subdivision volume** sets how loud the subdivisions are.
+- **Samples.** The recordings come from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL) (CC0, public domain). They live in [src/sounds/](src/sounds/) as short mono 16-bit WAVs, trimmed to start right on the hit so they are not heard late, and are inlined into the JS bundle so they are always available, offline too. On an accent a recording is pitched up only slightly (at most about 4 semitones), so it still sounds natural.
 - **Accent strength** (per device, 0–100%). Sets how much accented beats, normally the 1, stand out: the accent goes up to an octave higher and the other beats down to half volume. 0% makes every beat the same.
 
 ## Audio robustness
@@ -31,6 +33,7 @@ Phones pause or break Web Audio without telling the page: on iOS, calls, other a
 |---|---|
 | [src/grid.ts](src/grid.ts) | Pure beat-grid math: next tick, change points, segments |
 | [src/metronome.ts](src/metronome.ts) | Web Audio lookahead scheduler and click sounds |
+| [src/sounds/](src/sounds/) | Instrument samples (VCSL, CC0) |
 | [src/clock.ts](src/clock.ts) | Clock-offset estimation |
 | [src/transport.ts](src/transport.ts) | PeerJS wrapper and connection-route detection (swap this file to change the transport) |
 | [src/ice.ts](src/ice.ts) | Fetches TURN credentials from the Worker, with STUN fallback |

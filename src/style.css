@@ -425,6 +425,10 @@ input[type='range'] {
   font-size: 1.05rem;
 }
 
+.seg + .seg {
+  margin-top: 6px;
+}
+
 .seg button[aria-pressed='true'] {
   background: var(--surface);
   color: var(--text);

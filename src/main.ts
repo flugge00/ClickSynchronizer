@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import './style.css';
 import { Clock } from './clock';
 import { changePoint, nextTick, withSegment, type Accent, type Segment, type Settings } from './grid';
-import { Metronome, type Sound } from './metronome';
+import { Metronome, SOUNDS, SUB_SOUNDS, type Sound, type SubSound } from './metronome';
 import { hostRoom, joinRoom, type Path, type Transport } from './transport';
 
 type Msg =
@@ -41,11 +41,15 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const prefs = {
   bpm: 120,
   beatsPerBar: 4,
-  subdivision: 1,
+  subdivision: 2,
   accents: [2, 1, 1, 1] as Accent[],
   /** 0–3 (0–300 %); above 1 is over-gain into the limiter. */
   volume: 1,
-  sound: 'Beep' as Sound,
+  sound: 'cowbell' as Sound,
+  /** What plays between the beats: a softer beat sound, or a shaker/cabasa/tambourine layer. */
+  subSound: 'shaker' as SubSound,
+  /** 0–1: subdivision volume. */
+  subLevel: 0.6,
   /** 0–1: how distinct accented beats (the 1) are. */
   accent: 0.5,
   /** Saved latency calibrations, one per pair of headphones. `reported` = browser-reported latency when calibrated. */
@@ -60,10 +64,12 @@ try {
   Object.assign(prefs, JSON.parse(localStorage.getItem('clicksync') ?? '{}'));
 } catch {}
 // Saved prefs may come from an older version: keep them in range.
-if (!['sharp', 'beep', 'wood', 'tick'].includes(prefs.sound)) prefs.sound = 'sharp';
+if (!SOUNDS.includes(prefs.sound)) prefs.sound = 'cowbell';
+if (!SUB_SOUNDS.includes(prefs.subSound)) prefs.subSound = 'shaker';
+prefs.subLevel = clamp(Number(prefs.subLevel ?? 0.6), 0, 1);
 prefs.volume = clamp(Number(prefs.volume) || 0, 0, 3);
 prefs.accent = clamp(Number(prefs.accent ?? 0.5), 0, 1);
-prefs.subdivision = [1, 2, 3, 4].includes(Number(prefs.subdivision)) ? Number(prefs.subdivision) : 1;
+prefs.subdivision = [1, 2, 3, 4].includes(Number(prefs.subdivision)) ? Number(prefs.subdivision) : 2;
 // Profiles from before the "calibrated" flag: a non-zero offset means someone set it.
 for (const p of prefs.profiles) p.calibrated ??= p.latency !== 0;
 const save = () => {
@@ -87,6 +93,8 @@ const clock = new Clock();
 const metro = new Metronome(clock.now);
 metro.setVolume(prefs.volume);
 metro.setSound(prefs.sound);
+metro.setSubSound(prefs.subSound);
+metro.setSubLevel(prefs.subLevel);
 metro.setAccentStrength(prefs.accent);
 const profile = () => prefs.profiles[prefs.profile] ?? prefs.profiles[0];
 metro.latencyMs = profile().latency;
@@ -718,6 +726,7 @@ const latency = $<HTMLInputElement>('latency');
 const profileSelect = $<HTMLSelectElement>('profile');
 const flashToggle = $<HTMLInputElement>('flashToggle');
 const accentStrength = $<HTMLInputElement>('accentStrength');
+const subLevel = $<HTMLInputElement>('subLevel');
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 const ms = (v: number) => `${v > 0 ? '+' : ''}${v} ms`;
@@ -727,6 +736,8 @@ function renderSettings() {
   $('volumeOut').textContent = pct(prefs.volume);
   accentStrength.value = String(prefs.accent);
   $('accentOut').textContent = pct(prefs.accent);
+  subLevel.value = String(prefs.subLevel);
+  $('subLevelOut').textContent = pct(prefs.subLevel);
   const p = profile();
   $('calibSummaryName').textContent = p.name;
   $('calibSummaryState').textContent = p.calibrated ? `Offset ${ms(p.latency)}` : 'Not calibrated yet';
@@ -734,6 +745,9 @@ function renderSettings() {
   flashToggle.checked = prefs.flash;
   document.querySelectorAll<HTMLElement>('[data-sound]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.sound === prefs.sound));
+  });
+  document.querySelectorAll<HTMLElement>('[data-subsound]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.subsound === prefs.subSound));
   });
   document.querySelectorAll<HTMLElement>('#theme [data-theme]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.theme === prefs.theme));
@@ -762,14 +776,14 @@ volume.addEventListener('input', () => {
   prefs.volume = Number(volume.value);
   metro.setVolume(prefs.volume);
   $('volumeOut').textContent = pct(prefs.volume);
-  metro.preview(['beat']);
+  metro.preview(1);
   save();
 });
 accentStrength.addEventListener('input', () => {
   prefs.accent = Number(accentStrength.value);
   metro.setAccentStrength(prefs.accent);
   $('accentOut').textContent = pct(prefs.accent);
-  metro.preview();
+  metro.preview(3, prefs.subdivision);
   save();
 });
 latency.addEventListener('input', () => setLatency(Number(latency.value)));
@@ -782,11 +796,30 @@ document.querySelectorAll<HTMLElement>('[data-sound]').forEach((b) =>
     prefs.sound = b.dataset.sound as Sound;
     metro.setSound(prefs.sound);
     metro.unlock();
-    metro.preview();
+    metro.preview(3, prefs.subdivision);
     save();
     renderSettings();
   }),
 );
+// Subdivision previews use at least eighths, so there is something between the beats to hear.
+const previewSubs = () => metro.preview(2, Math.max(2, prefs.subdivision));
+document.querySelectorAll<HTMLElement>('[data-subsound]').forEach((b) =>
+  b.addEventListener('click', () => {
+    prefs.subSound = b.dataset.subsound as SubSound;
+    metro.setSubSound(prefs.subSound);
+    metro.unlock();
+    previewSubs();
+    save();
+    renderSettings();
+  }),
+);
+subLevel.addEventListener('input', () => {
+  prefs.subLevel = Number(subLevel.value);
+  metro.setSubLevel(prefs.subLevel);
+  $('subLevelOut').textContent = pct(prefs.subLevel);
+  previewSubs();
+  save();
+});
 
 document.querySelectorAll<HTMLElement>('#theme [data-theme]').forEach((b) =>
   b.addEventListener('click', () => {
