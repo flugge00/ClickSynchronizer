@@ -1,12 +1,44 @@
-import { nextTick, type Segment, type Tick } from './grid';
+import { nextTick, segmentAt, type Segment, type Tick } from './grid';
 
-export type Sound = 'sharp' | 'beep' | 'wood' | 'tick';
-type Kind = 'accent' | 'beat' | 'sub';
+import cowbellWav from './sounds/cowbell.wav?inline';
+import claveWav from './sounds/clave.wav?inline';
+import woodWav from './sounds/wood.wav?inline';
+import shakerWav from './sounds/shaker.wav?inline';
+import cabasaWav from './sounds/cabasa.wav?inline';
+import tambourineWav from './sounds/tambourine.wav?inline';
+
+export type Sound = 'sharp' | 'beep' | 'wood' | 'tick' | 'cowbell' | 'clave';
+/** What fills the gaps between beats: 'same' = a softer copy of the beat sound, otherwise its own layer. */
+export type SubSound = 'same' | 'shaker' | 'cabasa' | 'tambourine';
+export const SOUNDS: Sound[] = ['sharp', 'beep', 'wood', 'tick', 'cowbell', 'clave'];
+export const SUB_SOUNDS: SubSound[] = ['same', 'shaker', 'cabasa', 'tambourine'];
 
 /** 'blocked' = the phone has paused or broken our audio and a tap is needed to bring it back. */
 export type AudioHealth = 'ok' | 'blocked';
 
-interface Voice {
+/** One rendered hit: sound, pitch factor and level (0–1) after the limiter. */
+interface Hit {
+  sound: Sound | SubSound;
+  pitch: number;
+  level: number;
+}
+
+/**
+ * Real recordings for the acoustic instruments, from the Versilian Community Sample Library
+ * (VCSL, CC0). Each is trimmed to start right on the hit, so it is not heard late. They are
+ * inlined into the bundle: always there, offline too, with no loading delay.
+ */
+const SAMPLES: Partial<Record<Sound | SubSound, string>> = {
+  cowbell: cowbellWav,
+  clave: claveWav,
+  wood: woodWav,
+  shaker: shakerWav,
+  cabasa: cabasaWav,
+  tambourine: tambourineWav,
+};
+
+/** Synthesised electronic clicks (no instrument to record). */
+interface Tonal {
   /** Base pitch in Hz. */
   freq: number;
   /** Partials: [frequency ratio, amplitude, extra decay in s (0 = same as the body)]. */
@@ -24,12 +56,78 @@ interface Voice {
 // Square-ish waves (odd partials) carry more energy than a sine at the same peak, and 2-4 kHz is
 // where the ear is most sensitive and where a band leaves the most room.
 const SQUARE: [number, number, number][] = [1, 3, 5, 7, 9].map((n) => [n, 1 / n, 0]);
-const VOICES: Record<Sound, Voice> = {
+const TONAL: Partial<Record<Sound, Tonal>> = {
   sharp: { freq: 2000, partials: SQUARE, attack: 0.0005, hold: 0.012, decay: 0.01, length: 0.06, noise: 0.5 },
   beep: { freq: 1000, partials: [[1, 1, 0]], attack: 0.001, hold: 0.018, decay: 0.018, length: 0.09, noise: 0 },
-  wood: { freq: 900, partials: [[1, 1, 0], [2.76, 0.6, 0.008], [5.4, 0.25, 0.004]], attack: 0.0005, hold: 0.003, decay: 0.014, length: 0.07, noise: 0.25 },
   tick: { freq: 1800, partials: SQUARE, attack: 0.0003, hold: 0.002, decay: 0.006, length: 0.03, noise: 0.6 },
 };
+
+/**
+ * How far an accent raises the pitch (1 = up to an octave). A recording only sounds natural with a
+ * small step, like a high/low cowbell pair.
+ */
+const SAMPLE_ACCENT_RANGE = 0.25;
+
+/** Decodes a 16-bit PCM mono WAV data URI. */
+function decodeWav(uri: string): { data: Float32Array; rate: number } {
+  const bin = atob(uri.slice(uri.indexOf(',') + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const view = new DataView(bytes.buffer);
+  let rate = 44100;
+  let pos = 12;
+  while (pos + 8 <= view.byteLength) {
+    const id = String.fromCharCode(...bytes.subarray(pos, pos + 4));
+    const size = view.getUint32(pos + 4, true);
+    if (id === 'fmt ') rate = view.getUint32(pos + 12, true);
+    if (id === 'data') {
+      const n = Math.min(size, view.byteLength - pos - 8) >> 1;
+      const data = new Float32Array(n);
+      for (let i = 0; i < n; i++) data[i] = view.getInt16(pos + 8 + i * 2, true) / 32768;
+      return { data, rate };
+    }
+    pos += 8 + size + (size & 1);
+  }
+  return { data: new Float32Array(0), rate };
+}
+
+const decoded = new Map<string, { data: Float32Array; rate: number }>();
+const noise = () => Math.random() * 2 - 1;
+
+/** Renders one raw (un-normalised) hit at the context's sample rate. */
+function render(sound: Sound | SubSound, sr: number, pitch: number): Float32Array<ArrayBuffer> {
+  const uri = SAMPLES[sound];
+  if (uri) {
+    let s = decoded.get(sound);
+    if (!s) decoded.set(sound, (s = decodeWav(uri)));
+    // Resample to the output rate; reading faster raises the pitch (and shortens the hit).
+    const step = (s.rate / sr) * pitch;
+    const out = new Float32Array(Math.max(1, Math.floor((s.data.length - 1) / step)));
+    for (let i = 0; i < out.length; i++) {
+      const p = i * step;
+      const k = Math.floor(p);
+      out[i] = s.data[k] + (s.data[k + 1] - s.data[k]) * (p - k);
+    }
+    return out;
+  }
+  const v = TONAL[sound as Sound] ?? TONAL.sharp!;
+  const maxHz = Math.min(sr * 0.45, 16000); // drop partials that would alias
+  const f = v.freq * pitch;
+  const out = new Float32Array(Math.ceil(v.length * sr));
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sr;
+    const body = t < v.attack ? t / v.attack : t < v.attack + v.hold ? 1 : Math.exp(-(t - v.attack - v.hold) / v.decay);
+    let x = 0;
+    for (const [ratio, amp, extra] of v.partials) {
+      if (f * ratio > maxHz) continue;
+      x += amp * Math.sin(2 * Math.PI * f * ratio * t) * (extra ? Math.exp(-t / extra) : 1);
+    }
+    x *= body;
+    if (v.noise && t < 0.002) x += v.noise * noise() * (1 - t / 0.002);
+    out[i] = x;
+  }
+  return out;
+}
 
 const LOOKAHEAD_S = 0.12; // schedule audio this far ahead
 const HIDDEN_LOOKAHEAD_S = 1.5; // background pages only get timers about once a second
@@ -54,7 +152,10 @@ export class Metronome {
   volume = 1;
   /** 0–1: how much accented beats stand out (pitch up, the other beats quieter). */
   accentStrength = 0.5;
-  sound: Sound = 'sharp';
+  sound: Sound = 'cowbell';
+  subSound: SubSound = 'shaker';
+  /** 0–1: level of the subdivision clicks. */
+  subLevel = 0.6;
   /** Manual calibration: positive = this device's audio is heard late, so play earlier. */
   latencyMs = 0;
   muted = new Set<number>();
@@ -75,7 +176,8 @@ export class Metronome {
   private audioOffset = 0; // seconds: audioTime = perfMs / 1000 + audioOffset
   private offsets: number[] = [];
   private scheduled: { time: number; node: AudioBufferSourceNode }[] = [];
-  private lastNode?: AudioBufferSourceNode;
+  /** Last node per layer: each layer plays one hit at a time. */
+  private last: Partial<Record<'main' | 'sub', { src: AudioBufferSourceNode; gain: GainNode }>> = {};
   private lastPreview = 0;
   // health watchdog
   private health: AudioHealth = 'ok';
@@ -162,7 +264,7 @@ export class Metronome {
       } catch {}
       return false;
     });
-    this.lastNode = undefined;
+    this.last = {};
     this.cursor = Math.min(this.cursor, from);
     this.schedule();
   }
@@ -174,6 +276,16 @@ export class Metronome {
 
   setSound(s: Sound) {
     this.sound = s;
+    this.buffers.clear();
+  }
+
+  setSubSound(s: SubSound) {
+    this.subSound = s;
+    this.buffers.clear();
+  }
+
+  setSubLevel(v: number) {
+    this.subLevel = v;
     this.buffers.clear();
   }
 
@@ -190,13 +302,15 @@ export class Metronome {
     this.out.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.005);
   }
 
-  /** Plays a few sample clicks so a setting can be heard (only while stopped). */
-  preview(kinds: Kind[] = ['accent', 'beat', 'beat']) {
+  /** Plays a few sample beats (first one accented) so a setting can be heard (only while stopped). */
+  preview(beats = 3, subdivision = 1) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || this.playing || this.silenced) return;
     if (performance.now() - this.lastPreview < 400) return;
     this.lastPreview = performance.now();
-    kinds.forEach((k, i) => this.play(ctx, ctx.currentTime + 0.05 + i * 0.32, k));
+    const beat = 0.4; // 150 BPM
+    for (let b = 0; b < beats; b++)
+      for (let k = 0; k < subdivision; k++) this.hit(ctx, ctx.currentTime + 0.05 + (b + k / subdivision) * beat, b === 0 && beats > 1, k, subdivision);
   }
 
   // ---------- audio graph ----------
@@ -226,7 +340,7 @@ export class Metronome {
     this.buffers.clear(); // the sample rate may differ
     this.offsets = [];
     this.scheduled = [];
-    this.lastNode = undefined;
+    this.last = {};
     this.cursor = this.hostNow(); // reschedule everything not heard yet on the new context
     this.check = { perf: performance.now(), ctx: 0 };
     this.stalled = false;
@@ -236,53 +350,62 @@ export class Metronome {
     ctx.resume().catch(() => {});
   }
 
-  private buffer(ctx: AudioContext, kind: Kind): AudioBuffer {
-    const key = `${this.sound}|${kind}`;
+  private buffer(ctx: AudioContext, h: Hit): AudioBuffer {
+    const key = `${h.sound}|${h.pitch}|${h.level}`;
     let buf = this.buffers.get(key);
     if (buf) return buf;
-    const v = VOICES[this.sound];
-    const s = this.accentStrength;
-    const pitch = kind === 'accent' ? 1 + s : kind === 'sub' ? 0.8 : 1;
-    const beatLevel = 1 - 0.5 * s;
-    const level = kind === 'accent' ? 1 : kind === 'sub' ? beatLevel * 0.6 : beatLevel;
     const sr = ctx.sampleRate;
-    const n = Math.ceil(v.length * sr);
-    const data = new Float32Array(n);
-    const f = v.freq * pitch;
-    const maxHz = Math.min(sr * 0.45, 16000); // drop partials that would alias
+    const data = render(h.sound, sr, h.pitch);
+    const n = data.length;
     let peak = 0;
     for (let i = 0; i < n; i++) {
-      const t = i / sr;
-      const body = t < v.attack ? t / v.attack : t < v.attack + v.hold ? 1 : Math.exp(-(t - v.attack - v.hold) / v.decay);
-      let x = 0;
-      for (const [ratio, amp, extra] of v.partials) {
-        if (f * ratio > maxHz) continue;
-        x += amp * Math.sin(2 * Math.PI * f * ratio * t) * (extra ? Math.exp(-t / extra) : 1);
-      }
-      x *= body;
-      if (v.noise && t < 0.002) x += v.noise * (Math.random() * 2 - 1) * (1 - t / 0.002);
-      const fade = Math.min(1, (v.length - t) / 0.003); // no click at the end
-      data[i] = x * fade;
+      data[i] *= Math.min(1, (n - 1 - i) / (0.003 * sr)); // fade out: no click at the end
       peak = Math.max(peak, Math.abs(data[i]));
     }
     // Normalise to full scale, apply the volume (over-gain goes into the soft clipper), then the level.
-    for (let i = 0; i < n; i++) data[i] = softClip((data[i] / (peak || 1)) * this.volume) * level;
+    for (let i = 0; i < n; i++) data[i] = softClip((data[i] / (peak || 1)) * this.volume) * h.level;
     buf = ctx.createBuffer(1, n, sr);
     buf.copyToChannel(data, 0);
     this.buffers.set(key, buf);
     return buf;
   }
 
-  private play(ctx: AudioContext, at: number, kind: Kind) {
+  /**
+   * Plays one tick. The beat sound is the main layer. A 'same' subdivision is a lower, softer copy
+   * of it. Any other subdivision sound is its own layer: it plays on every tick, a bit louder on
+   * the beat, under the beat sound (e.g. a shaker under a cowbell).
+   */
+  private hit(ctx: AudioContext, at: number, accent: boolean, sub: number, subdivision: number) {
+    const s = this.accentStrength;
+    const beatLevel = 1 - 0.5 * s;
+    const nodes: AudioBufferSourceNode[] = [];
+    const layered = this.subSound !== 'same' && subdivision > 1;
+    if (sub === 0) {
+      const pitch = accent ? 1 + s * (SAMPLES[this.sound] ? SAMPLE_ACCENT_RANGE : 1) : 1;
+      nodes.push(this.play(ctx, at, 'main', { sound: this.sound, pitch, level: accent ? 1 : beatLevel }));
+    } else if (!layered) {
+      nodes.push(this.play(ctx, at, 'main', { sound: this.sound, pitch: 0.8, level: beatLevel * this.subLevel }));
+    }
+    if (layered) nodes.push(this.play(ctx, at, 'sub', { sound: this.subSound, pitch: 1, level: this.subLevel * (sub === 0 ? 1 : 0.75) }));
+    return nodes;
+  }
+
+  private play(ctx: AudioContext, at: number, layer: 'main' | 'sub', h: Hit) {
     const src = ctx.createBufferSource();
-    src.buffer = this.buffer(ctx, kind);
-    src.connect(this.out!);
+    src.buffer = this.buffer(ctx, h);
+    const gain = ctx.createGain();
+    src.connect(gain).connect(this.out!);
     src.start(at);
-    // One click at a time: cut the previous tail so fast subdivisions never pile up and clip.
-    try {
-      this.lastNode?.stop(at);
-    } catch {}
-    this.lastNode = src;
+    // One hit at a time per layer, so fast subdivisions never pile up and clip. A recording rings
+    // for a while: fade the previous one out over a few ms instead of cutting it (a cut clicks).
+    const prev = this.last[layer];
+    if (prev) {
+      try {
+        prev.gain.gain.setTargetAtTime(0, at, 0.004);
+        prev.src.stop(at + 0.03);
+      } catch {}
+    }
+    this.last[layer] = { src, gain };
     return src;
   }
 
@@ -309,8 +432,8 @@ export class Metronome {
       if (at > ctx.currentTime + lookahead) break;
       this.cursor = tick.time;
       if (at < ctx.currentTime || tick.accent === 0 || this.muted.has(tick.beat)) continue;
-      const kind: Kind = tick.sub ? 'sub' : tick.accent === 2 ? 'accent' : 'beat';
-      this.scheduled.push({ time: tick.time, node: this.play(ctx, at, kind) });
+      const subdivision = segmentAt(this.segments, tick.time).subdivision;
+      for (const node of this.hit(ctx, at, tick.accent === 2, tick.sub, subdivision)) this.scheduled.push({ time: tick.time, node });
     }
     const old = this.hostNow() - 2000;
     while (this.scheduled.length && this.scheduled[0].time < old) this.scheduled.shift();
