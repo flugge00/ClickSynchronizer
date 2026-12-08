@@ -728,6 +728,11 @@ input[type='range'] {
   margin: 0;
 }
 
+/* The label's bottom margin is for stacked fields; here it would push the label box off-centre. */
+.conn .label {
+  margin-bottom: 0;
+}
+
 .players .meta,
 .players .empty {
   color: var(--muted);

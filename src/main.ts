@@ -492,8 +492,34 @@ function render() {
   renderCalibWarn();
   renderLock();
   renderStatus();
+  renderMediaSession();
   if (role === 'host') renderPlayers();
   updateWakeLock();
+}
+
+// What the iOS lock screen / Control Center "Now Playing" widget shows. Without metadata it shows an empty icon.
+let mediaSessionKey = '';
+function renderMediaSession() {
+  if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+  const s = current();
+  const state = role === 'listener' ? (s.playing ? 'Listening' : 'Waiting for the host') : s.playing ? 'Playing' : 'Stopped';
+  const artist = `${s.bpm} BPM · ${state}`;
+  const album = role === 'solo' ? 'ClickSync' : `Session ${code}`;
+  const key = `${artist}|${album}`;
+  if (key === mediaSessionKey) return; // render() runs often; don't rebuild (and refetch artwork) every time
+  mediaSessionKey = key;
+  const icon = (file: string) => new URL(file, document.baseURI).href; // artwork needs absolute URLs
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: 'ClickSync',
+      artist,
+      album,
+      artwork: [
+        { src: icon('./icon-192.png'), sizes: '192x192', type: 'image/png' },
+        { src: icon('./icon-512.png'), sizes: '512x512', type: 'image/png' },
+      ],
+    });
+  } catch {}
 }
 
 function renderAudioHealth() {
