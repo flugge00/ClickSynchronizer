@@ -650,7 +650,14 @@ metro.onTick = (t) => {
   }
   [...beatsEl.children].forEach((b, i) => b.classList.toggle('now', i === t.beat));
   if (prefs.flash && t.accent) {
-    $('flash').animate([{ opacity: t.accent === 2 ? 0.9 : 0.45 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
+    // Scale with the tempo: under half a beat so flashes never run together, but long enough
+    // to catch while playing (about 225 ms at 120 BPM, 180–450 ms overall).
+    const beatMs = 60000 / segmentAt(segments, t.time).bpm;
+    const peak = t.accent === 2 ? 0.9 : 0.45;
+    $('flash').animate([{ opacity: peak }, { opacity: peak, offset: 0.2 }, { opacity: 0 }], {
+      duration: clamp(beatMs * 0.45, 180, 450),
+      easing: 'ease-out',
+    });
   }
 };
 
