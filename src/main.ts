@@ -1,7 +1,7 @@
 import QRCode from 'qrcode';
 import './style.css';
 import { Clock } from './clock';
-import { changePoint, nextTick, withSegment, type Accent, type Segment, type Settings } from './grid';
+import { changePoint, nextTick, segmentAt, withSegment, type Accent, type Segment, type Settings, type Tick } from './grid';
 import { Metronome, SOUNDS, SUB_SOUNDS, type Sound, type SubSound } from './metronome';
 import { hostRoom, joinRoom, type Path, type Transport } from './transport';
 
@@ -37,6 +37,8 @@ function setPathPill(el: HTMLElement, path: Path | undefined) {
   el.title = path ? PATH_TITLE[path] : '';
   el.dataset.path = path ?? 'unknown';
 }
+/** Focus view: big beats showing the accent pattern, or a classic metronome pendulum. */
+type FocusStyle = 'pattern' | 'pendulum';
 type Link = 'connecting' | 'notfound' | 'connected' | 'reconnecting' | 'live' | 'offline';
 
 const LEAD_MS = { solo: 60, host: 400 }; // how far ahead changes take effect
@@ -75,6 +77,9 @@ const prefs = {
   muted: false,
   name: '',
   theme: 'system' as 'system' | 'light' | 'dark',
+  /** Focus view: big visual beat for playing, instead of the controls. */
+  focus: false,
+  focusStyle: 'pendulum' as FocusStyle,
 };
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem('clicksync') ?? '{}'));
@@ -88,6 +93,8 @@ prefs.accent = clamp(Number(prefs.accent ?? 0.5), 0, 1);
 prefs.subdivision = [1, 2, 3, 4].includes(Number(prefs.subdivision)) ? Number(prefs.subdivision) : 2;
 prefs.accents = cleanAccents(prefs.accents) ?? [2, 1, 1, 1];
 prefs.hostChanges = prefs.hostChanges !== false;
+prefs.focus = prefs.focus === true;
+if (prefs.focusStyle !== 'pattern') prefs.focusStyle = 'pendulum';
 // Profiles from before the "calibrated" flag: a non-zero offset means someone set it.
 for (const p of prefs.profiles) p.calibrated ??= p.latency !== 0;
 const save = () => {
@@ -491,6 +498,7 @@ function render() {
   renderAudioHealth();
   renderCalibWarn();
   renderLock();
+  renderFocus();
   renderStatus();
   renderMediaSession();
   if (role === 'host') renderPlayers();
@@ -526,6 +534,7 @@ function renderAudioHealth() {
   const blocked = metro.audioHealth === 'blocked';
   $('audioBanner').hidden = !blocked;
   $('lockAudio').hidden = !blocked;
+  $('focusAudio').hidden = !blocked;
 }
 
 function renderRoster() {
@@ -629,6 +638,7 @@ function renderPlayers() {
 }
 
 metro.onTick = (t) => {
+  if (prefs.focus) focusTick(t);
   if (t.sub) return;
   if (locked) {
     const el = $('lockBeat');
@@ -647,6 +657,7 @@ metro.onTick = (t) => {
 // ---------- audio health ----------
 metro.onHealth = () => renderAudioHealth();
 $('audioBanner').addEventListener('click', () => metro.unlock());
+$('focusAudio').addEventListener('click', () => metro.unlock());
 // Any tap or key press counts as a user gesture, which is what the browser needs to restart audio.
 for (const type of ['pointerup', 'touchend', 'keydown'] as const) {
   document.addEventListener(type, () => metro.heal(), { capture: true, passive: true });
@@ -668,7 +679,7 @@ function setLocked(on: boolean) {
   lockScreen.hidden = !on;
   document.documentElement.classList.toggle('locked', on);
   // Nothing behind the lock can be focused or clicked, not even with a keyboard.
-  document.querySelectorAll<HTMLElement>('body > header, body > main').forEach((el) => (el.inert = on));
+  document.querySelectorAll<HTMLElement>('body > header, body > main, body > .focus').forEach((el) => (el.inert = on));
   knob.style.transform = '';
   if (on) knob.focus();
   render();
@@ -711,10 +722,197 @@ knob.addEventListener('pointercancel', release);
 knob.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && setLocked(false));
 lockScreen.addEventListener('contextmenu', (e) => e.preventDefault());
 
+// ---------- focus view ----------
+// For following the beat while playing: the beat as big as the screen allows, either as the accent
+// pattern (one big circle per beat, accents larger and coloured, the subdivision as small dots) or
+// as a classic metronome pendulum. The header stays, so mute, lock and settings still work.
+const focusEl = $('focus');
+const focusStage = $('focusStage');
+const focusBeats = $('focusBeats');
+const focusBtn = $('focusToggle');
+const pendRod = document.querySelector<SVGGElement>('#pendRod')!;
+const pendMarks = document.querySelectorAll<SVGCircleElement>('.pend-mark');
+let focusFullscreen = false; // we made the page full screen, so we undo it when leaving focus
+
+function setFocus(on: boolean) {
+  prefs.focus = on;
+  save();
+  // Phones: hide the browser's bars too where that is possible (Android; iPhone Safari can't).
+  try {
+    if (on && !document.fullscreenElement && matchMedia('(pointer: coarse)').matches) {
+      document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => (focusFullscreen = true), () => {});
+    } else if (!on && focusFullscreen && document.fullscreenElement) {
+      document.exitFullscreen?.()?.catch(() => {});
+    }
+  } catch {}
+  if (!on) focusFullscreen = false;
+  render();
+  scrollTo(0, 0);
+}
+focusBtn.addEventListener('click', () => setFocus(!prefs.focus));
+
+document.querySelectorAll<HTMLElement>('[data-focus-style]').forEach((b) =>
+  b.addEventListener('click', () => {
+    prefs.focusStyle = b.dataset.focusStyle as FocusStyle;
+    save();
+    render();
+  }),
+);
+$('focusPlay').addEventListener('click', () => $('play').click());
+
+let focusKey = '';
+function renderFocus() {
+  const on = prefs.focus;
+  focusEl.hidden = !on;
+  document.querySelector('main')!.hidden = on;
+  document.documentElement.classList.toggle('focus-mode', on);
+  focusBtn.setAttribute('aria-pressed', String(on));
+  focusBtn.setAttribute('aria-label', on ? 'Leave focus view' : 'Focus view');
+  focusBtn.title = on ? 'Leave focus view (F)' : 'Focus view (F)';
+  runPendulum(on && prefs.focusStyle === 'pendulum');
+  if (!on) return;
+
+  const s = current();
+  const n = s.beatsPerBar;
+  const sub = prefs.subdivision;
+  const key = `${n}|${sub}|${prefs.focusStyle}`;
+  if (key !== focusKey) {
+    focusKey = key;
+    focusEl.dataset.style = prefs.focusStyle;
+    focusBeats.replaceChildren(
+      ...Array.from({ length: n }, (_, i) => {
+        const cell = document.createElement('div');
+        cell.className = 'fbeat';
+        const dot = document.createElement('div');
+        dot.className = 'fbeat-dot';
+        const num = document.createElement('span');
+        num.className = 'fbeat-num';
+        num.textContent = String(i + 1);
+        dot.append(num);
+        if (sub > 1) {
+          const subs = document.createElement('span');
+          subs.className = 'fbeat-subs';
+          subs.append(...Array.from({ length: sub }, () => document.createElement('i')));
+          dot.append(subs);
+        }
+        cell.append(dot);
+        return cell;
+      }),
+    );
+    layoutFocus();
+  }
+  const accents = myAccents(n);
+  [...focusBeats.children].forEach((c, i) => {
+    const el = c as HTMLElement;
+    el.dataset.accent = String(accents[i]);
+    if (!s.playing) el.classList.remove('now');
+  });
+  if (!s.playing) focusBeats.querySelector('.fbeat-subs i.on')?.classList.remove('on');
+  document.querySelectorAll<HTMLElement>('[data-focus-style]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.focusStyle === prefs.focusStyle));
+  });
+  $('focusBpm').textContent = String(s.bpm);
+  const listening = role === 'listener';
+  const play = $('focusPlay');
+  play.hidden = listening;
+  play.textContent = s.playing ? 'Stop' : 'Start';
+  play.classList.toggle('playing', s.playing);
+  const state = $('focusState');
+  state.hidden = !listening;
+  if (listening) state.textContent = $('listenText').textContent;
+}
+
+/** Sizes the beats to fill the screen: the grid of rows and columns that gives the biggest circles. */
+function layoutFocus() {
+  if (focusEl.hidden) return;
+  const n = focusBeats.children.length;
+  const { width: W, height: H } = focusStage.getBoundingClientRect();
+  if (!n || !W || !H) return;
+  let d = 0;
+  let cols = n;
+  let gap = 8;
+  if (prefs.focusStyle === 'pendulum') {
+    // One row above the pendulum: the pattern stays visible, the pendulum gets the rest.
+    d = Math.min((W - (n - 1) * gap) / n, 72, H * 0.16);
+  } else {
+    gap = Math.round(clamp(Math.min(W, H) * 0.03, 8, 20));
+    for (let c = 1; c <= n; c++) {
+      const rows = Math.ceil(n / c);
+      const size = Math.min((W - (c - 1) * gap) / c, (H - (rows - 1) * gap) / rows);
+      if (size > d) [d, cols] = [size, c];
+    }
+  }
+  d = Math.floor(d);
+  focusBeats.style.setProperty('--d', `${d}px`);
+  focusBeats.style.setProperty('--gap', `${gap}px`);
+  focusBeats.style.width = `${cols * d + (cols - 1) * gap}px`;
+}
+new ResizeObserver(layoutFocus).observe(focusStage);
+
+function focusTick(t: Tick) {
+  const cell = focusBeats.children[t.beat] as HTMLElement | undefined;
+  if (!cell) return;
+  focusBeats.querySelector('.fbeat-subs i.on')?.classList.remove('on');
+  cell.querySelectorAll('.fbeat-subs i')[t.sub]?.classList.add('on');
+  if (t.sub) return;
+  for (const c of focusBeats.children) c.classList.toggle('now', c === cell);
+  cell.firstElementChild?.animate([{ transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
+}
+
+// The pendulum is at one end of its swing on every beat (like a conductor's beat, the turn is the
+// click) and swings across in between. It is drawn from the shared grid each frame, so it lines up
+// with the click and with everyone else's screen.
+const SWING_DEG = 22; // matches the ends of the track in index.html
+let pendFrame = 0;
+/** The segment being drawn, the side the stick is on for its first beat, and the last beat drawn. */
+let pend = { start: NaN, side0: -1, k: -1, side: 0 };
+
+function runPendulum(on: boolean) {
+  if (on && !pendFrame) pendFrame = requestAnimationFrame(pendulumFrame);
+  if (!on && pendFrame) {
+    cancelAnimationFrame(pendFrame);
+    pendFrame = 0;
+  }
+}
+
+function pendulumFrame() {
+  pendFrame = requestAnimationFrame(pendulumFrame);
+  const now = clock.now();
+  const seg = segmentAt(segments, now);
+  let angle = 0;
+  if (seg.playing && now >= seg.start) {
+    const beatMs = 60000 / seg.bpm;
+    const phase = (now - seg.start) / beatMs;
+    const k = Math.floor(phase);
+    // A tempo change starts a new segment on the next beat: keep swinging from the side we are on.
+    if (seg.start !== pend.start) pend = { start: seg.start, side0: pend.k >= 0 ? -pend.side || -1 : -1, k: -1, side: 0 };
+    const side = k % 2 ? -pend.side0 : pend.side0;
+    if (k !== pend.k) {
+      pend.k = k;
+      pend.side = side;
+      const accent = myAccents(seg.beatsPerBar)[k % seg.beatsPerBar];
+      pendRod.dataset.accent = String(accent);
+      const mark = [...pendMarks].find((m) => m.dataset.side === String(side));
+      if (mark && accent) {
+        mark.dataset.accent = String(accent);
+        mark.animate([{ opacity: 1, transform: 'scale(1.7)' }, { opacity: 0.3, transform: 'scale(1)' }], {
+          duration: Math.min(450, beatMs * 0.8),
+          easing: 'ease-out',
+        });
+      }
+    }
+    angle = side * SWING_DEG * Math.cos(Math.PI * (phase - k));
+  } else {
+    pend = { start: NaN, side0: -1, k: -1, side: 0 };
+    delete pendRod.dataset.accent;
+  }
+  pendRod.setAttribute('transform', `rotate(${angle.toFixed(2)} 0 275)`);
+}
+
 // ---------- wake lock ----------
 let wakeLock: Promise<WakeLockSentinel | undefined> | undefined;
 function updateWakeLock() {
-  const want = (role !== 'solo' || current().playing || locked) && document.visibilityState === 'visible';
+  const want = (role !== 'solo' || current().playing || locked || prefs.focus) && document.visibilityState === 'visible';
   if (want && !wakeLock) {
     wakeLock = navigator.wakeLock?.request('screen').catch(() => undefined);
     wakeLock?.then((l) => l?.addEventListener('release', () => (wakeLock = undefined)));
@@ -794,6 +992,9 @@ document.addEventListener('keydown', (e) => {
   if (locked) return;
   if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target as HTMLElement).matches('input, textarea, dialog *')) {
     setMuted(!prefs.muted);
+  }
+  if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target as HTMLElement).matches('input, textarea, dialog *')) {
+    setFocus(!prefs.focus);
   }
   if (role === 'listener' || (e.target as HTMLElement).matches('input, textarea, dialog *')) return;
   if (e.code === 'Space') {

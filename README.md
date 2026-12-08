@@ -25,10 +25,11 @@ A metronome that keeps a whole group on the **same, tightly synced click**, each
 Phones pause or break Web Audio without telling the page: on iOS, calls, other apps, Siri or headphones connecting can do it. Some devices even keep saying "running" while the audio clock has stopped. The metronome guards against this:
 
 - **Watchdog.** Twice a second it checks that the audio clock is really moving. If not, it resumes the audio, and after 1.5 s it rebuilds the audio context (up to 3 times per incident). If the browser insists on a tap, a red **"Sound is paused"** banner appears, and any tap on the page fixes it.
-- **Visuals don't depend on audio.** The beat dots, flash and lock screen follow the clock directly. If sound fails you still see the beat, and you see that sound is the problem.
+- **Visuals don't depend on audio.** The beat dots, flash, lock screen and focus view follow the clock directly. If sound fails you still see the beat, and you see that sound is the problem.
 - **Keep-alive.** During a session, an inaudible 15 Hz tone at -70 dBFS keeps the audio output open between songs. This stops Chrome from parking the output after silence, keeps Bluetooth from changing latency when it goes idle, and stops Android handing audio focus back to other apps (such as Spotify) every time the click stops.
 - **Background.** Scheduling runs from a worker timer. When the page is hidden, it schedules 1.5 s ahead instead of 0.12 s. On Android this lets the click survive a switched-off screen in many cases. iOS always suspends web audio when the screen locks, so use the **pocket lock** instead.
 - **Pocket lock.** The padlock button covers the screen in black, blocks every touch, and keeps the screen awake. It shows the current beat and BPM. Slide the knob all the way across to unlock.
+- **Focus view.** The button next to the padlock (or the F key) swaps the controls for one big visual beat that fills the screen, for following it while playing. *Pattern* shows one large circle per beat: accents are big and orange, normal beats smaller, muted beats dashed, with the subdivision as small dots. *Pendulum* (the default) is a classic metronome stick that reaches the end of its swing on every beat, with the accent pattern in a row above it. Both are drawn from the shared grid, like the other visuals. On Android the page also goes full screen.
 
 | File | Role |
 |---|---|
