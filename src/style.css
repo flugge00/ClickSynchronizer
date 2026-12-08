@@ -755,6 +755,16 @@ dialog {
   border-radius: var(--radius) var(--radius) 0 0;
   background: var(--surface);
   color: var(--text);
+  /* A swipe in a popup scrolls the popup: it doesn't carry on to the page once it reaches the end. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The page behind an open popup stays put, so it can't take the scroll. See also the touch guard in main.ts. */
+html:has(dialog[open]),
+html:has(dialog[open]) body {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 dialog::backdrop {

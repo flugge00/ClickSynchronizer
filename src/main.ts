@@ -874,6 +874,50 @@ $('openSettings').addEventListener('click', () => {
 });
 for (const d of [settings, calibDialog, joinDialog]) d.addEventListener('click', (e) => e.target === d && d.close());
 
+// While a popup is open, a swipe scrolls the popup and never the page behind it. The CSS
+// (overflow: hidden on the page, overscroll-behavior on the popup) covers most phones; this
+// catches the rest: older iOS scrolls the page through overflow: hidden, and a swipe on the dimmed
+// backdrop, or one past the popup's top or bottom, would otherwise move the page.
+let lastTouch: { x: number; y: number } | undefined;
+document.addEventListener(
+  'touchstart',
+  (e) => {
+    const t = e.touches[0];
+    lastTouch = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : undefined;
+  },
+  { passive: true },
+);
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+    if (!dialog || !lastTouch || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - lastTouch.x;
+    const dy = t.clientY - lastTouch.y;
+    lastTouch = { x: t.clientX, y: t.clientY };
+    const target = e.target as Element;
+    // Sideways moves and sliders are left alone: dragging a slider must keep working.
+    if (!e.cancelable || dy === 0 || Math.abs(dx) > Math.abs(dy) || target.matches('input[type="range"]')) return;
+    if (!scrollsInDialog(target, dialog, t, dy)) e.preventDefault();
+  },
+  { passive: false },
+);
+
+/** Whether a vertical swipe by `dy` at touch `t` scrolls something inside the open `dialog`. */
+function scrollsInDialog(target: Element, dialog: HTMLDialogElement, t: Touch, dy: number) {
+  const r = dialog.getBoundingClientRect();
+  if (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return false; // on the backdrop
+  for (let el: Element | null = target; el && dialog.contains(el); el = el.parentElement) {
+    const oy = getComputedStyle(el).overflowY;
+    if (el !== dialog && oy !== 'auto' && oy !== 'scroll') continue;
+    const max = el.scrollHeight - el.clientHeight;
+    // A finger moving up (dy < 0) scrolls down.
+    if (max > 1 && (dy < 0 ? el.scrollTop < max - 1 : el.scrollTop > 0)) return true;
+  }
+  return false;
+}
+
 volume.addEventListener('input', () => {
   prefs.volume = Number(volume.value);
   metro.setVolume(prefs.volume);
