@@ -54,7 +54,7 @@
           <span class="listen-icon" aria-hidden="true">🎧</span>
           <div>
             <strong>Listening to the host</strong>
-            <span>The host controls tempo and start/stop. Subdivision is up to you.</span>
+            <span>The host controls tempo and start/stop. Accents, subdivision and sounds are up to you.</span>
           </div>
         </div>
 
@@ -148,6 +148,10 @@
             <span class="label">Your name</span>
             <input id="hostName" maxlength="20" placeholder="Shown to listeners" autocomplete="nickname" />
           </label>
+          <p class="muted small host-tip">
+            Accents, subdivision and sounds are personal. Set them the way you want, then <span class="touch-word">press and hold</span><span class="mouse-word">right-click</span>
+            a beat, a subdivision or a sound in Settings to override that setting on your listeners.
+          </p>
           <h3>Listeners<span id="playerCount" class="muted"></span></h3>
           <ul id="players" class="players"></ul>
           <button id="end" class="btn ghost wide">End session</button>
@@ -209,6 +213,7 @@
             Wood, Cowbell and Clave are recordings of real instruments: they sound like part of the
             band and are easy to groove with. Cowbell cuts through best.
           </p>
+          <p class="muted small" data-host-only hidden><span class="touch-word">Press and hold</span><span class="mouse-word">Right-click</span> a sound to override it on your listeners.</p>
         </div>
 
         <div class="field">
@@ -254,6 +259,17 @@
           <input id="flashToggle" type="checkbox" />
           Flash the screen on every beat
         </label>
+
+        <div id="hostChangesField" class="field">
+          <label class="check">
+            <input id="hostChangesToggle" type="checkbox" />
+            Enable host setting changes
+          </label>
+          <p class="muted small">
+            When you are listening, the host can send accents, subdivision and sounds to everyone. You can still change
+            them back afterwards. Turn off to keep your own settings.
+          </p>
+        </div>
 
         <div class="field">
           <span class="label">Theme</span>
