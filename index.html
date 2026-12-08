@@ -236,6 +236,17 @@
           <button class="icon-btn" aria-label="Close">✕</button>
         </header>
 
+        <div id="installField" class="field" hidden>
+          <span class="label">Home screen</span>
+          <div class="calib-summary">
+            <div>
+              <strong>Add ClickSync to your home screen</strong>
+              <span class="muted small">Opens full screen, like an app.</span>
+            </div>
+            <button type="button" id="installApp" class="btn">Add</button>
+          </div>
+        </div>
+
         <div class="field">
           <span class="label">Volume <output id="volumeOut"></output></span>
           <input id="volume" type="range" min="0" max="3" step="0.05" aria-label="Volume" />
@@ -395,6 +406,33 @@
         <span>Slide to unlock</span>
       </div>
     </div>
+
+    <dialog id="installDialog">
+      <form method="dialog">
+        <header class="dialog-head">
+          <h2>Add to home screen</h2>
+          <button class="icon-btn" aria-label="Close">✕</button>
+        </header>
+        <p class="muted small">Your browser doesn't let a page add itself, but it only takes a few taps:</p>
+        <ol id="installStepsIos" class="install-steps" hidden>
+          <li>
+            Tap the Share button
+            <svg class="inline-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Share icon">
+              <path d="M12 3v12M8 7l4-4 4 4" /><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2" />
+            </svg>.
+            In Safari it may be behind the <strong>•••</strong> button next to the address bar.
+          </li>
+          <li>Scroll down and tap <strong>Add to Home Screen</strong>. If you don't see it, tap <strong>View More</strong> first.</li>
+          <li>Leave <strong>Open as Web App</strong> on and tap <strong>Add</strong>.</li>
+        </ol>
+        <ol id="installStepsOther" class="install-steps" hidden>
+          <li>Open the browser menu (<strong>⋮</strong> or <strong>☰</strong>).</li>
+          <li>Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+          <li>Confirm with <strong>Add</strong> or <strong>Install</strong>.</li>
+        </ol>
+        <p class="muted small">ClickSync then opens from its own icon, full screen, without the browser bars.</p>
+      </form>
+    </dialog>
 
     <dialog id="joinDialog">
       <form id="joinDialogForm" method="dialog">

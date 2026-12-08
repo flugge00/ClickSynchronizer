@@ -631,6 +631,25 @@ input[type='range'] {
   font-weight: 600;
 }
 
+/* Add to home screen: numbered steps for browsers without an install prompt (iPhone). */
+.install-steps {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 16px;
+  padding-left: 22px;
+  line-height: 1.45;
+}
+
+.install-steps li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.inline-icon {
+  vertical-align: -3px;
+  color: var(--accent);
+}
+
 .profile {
   display: flex;
   gap: 8px;

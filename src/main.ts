@@ -679,7 +679,7 @@ function setLocked(on: boolean) {
   locked = on;
   if (on) {
     metro.unlock();
-    for (const d of [settings, calibDialog, joinDialog]) if (d.open) d.close();
+    for (const d of [settings, calibDialog, joinDialog, installDialog]) if (d.open) d.close();
     $('lockBeat').textContent = '–';
     $('lockBeat').className = 'lock-beat';
   }
@@ -1026,6 +1026,7 @@ $('share').addEventListener('click', async () => {
 });
 
 const joinDialog = $<HTMLDialogElement>('joinDialog');
+const installDialog = $<HTMLDialogElement>('installDialog');
 function openJoin(roomCode: string) {
   if (role !== 'solo') return;
   $('joinCode').textContent = roomCode;
@@ -1106,7 +1107,51 @@ $('openSettings').addEventListener('click', () => {
   renderSettings();
   settings.showModal();
 });
-for (const d of [settings, calibDialog, joinDialog]) d.addEventListener('click', (e) => e.target === d && d.close());
+for (const d of [settings, calibDialog, joinDialog, installDialog]) d.addEventListener('click', (e) => e.target === d && d.close());
+
+// ---------- add to home screen ----------
+// Chrome, Edge and Samsung Internet (Android and desktop) hand the page a beforeinstallprompt event
+// that opens their real install dialog from our button. Safari on iPhone/iPad has no such API: a
+// page can't add itself there, so the button shows the Share → Add to Home Screen steps instead.
+// Firefox on Android has no API either and gets the browser-menu steps.
+interface InstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+let installPrompt: InstallPromptEvent | undefined;
+const installField = $('installField');
+const standalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+// iPadOS presents itself as a Mac; a touch screen gives it away.
+const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const touchDevice = matchMedia('(pointer: coarse)').matches;
+// Already running from the home screen: nothing to offer. Otherwise offer it on phones and tablets,
+// and on desktop only where the browser can actually install.
+installField.hidden = standalone() || !(isIos || touchDevice);
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); // we offer it from Settings instead of the browser's own banner
+  installPrompt = e as InstallPromptEvent;
+  installField.hidden = standalone();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = undefined;
+  installField.hidden = true;
+});
+
+$('installApp').addEventListener('click', async () => {
+  if (installPrompt) {
+    const p = installPrompt;
+    installPrompt = undefined; // each event can only be used once
+    await p.prompt();
+    const { outcome } = await p.userChoice;
+    if (outcome === 'accepted') installField.hidden = true;
+    return;
+  }
+  $('installStepsIos').hidden = !isIos;
+  $('installStepsOther').hidden = isIos;
+  settings.close(); // one popup at a time
+  installDialog.showModal();
+});
 
 // While a popup is open, a swipe scrolls the popup and never the page behind it. The CSS
 // (overflow: hidden on the page, overscroll-behavior on the popup) covers most phones; this
@@ -1504,7 +1549,7 @@ document.addEventListener(
 );
 document.addEventListener('scroll', closeTip, true);
 addEventListener('resize', closeTip);
-for (const d of [settings, calibDialog, joinDialog]) d.addEventListener('close', closeTip);
+for (const d of [settings, calibDialog, joinDialog, installDialog]) d.addEventListener('close', closeTip);
 
 /**
  * Host only: pressing and holding (touch or pen) or right-clicking (mouse) an element matching
