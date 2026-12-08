@@ -15,7 +15,7 @@ const TTL = 86400; // credential lifetime in seconds (the app reuses them until 
 
 // Only browsers on these origins may read the response. Add your own site (e.g. a custom domain) with the
 // optional ALLOWED_ORIGINS variable: a comma-separated list such as "https://metronome.example.com".
-const ALLOWED_ORIGIN = /^(https:\/\/flugge00\.github\.io|http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?)$/;
+const ALLOWED_ORIGIN = /^(https:\/\/(flugge00\.github\.io|(www\.)?clicksync\.se)|http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?)$/;
 
 // Per-isolate cache so a burst of requests makes at most one call to Cloudflare's API.
 let cached;

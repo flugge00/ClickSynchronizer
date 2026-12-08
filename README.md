@@ -52,6 +52,8 @@ npm run build    # typecheck + build to dist/
 
 Every push to `main` builds and publishes the app with [.github/workflows/deploy.yml](.github/workflows/deploy.yml). One-time setup: in the repository, go to **Settings → Pages → Source** and select **GitHub Actions**.
 
+The app is served at **https://www.clicksync.se**. The domain is set in **Settings → Pages → Custom domain**, and [public/CNAME](public/CNAME) records it in the repo. The DNS at the registrar has a `CNAME` record for `www` pointing to `flugge00.github.io`, plus `A` records for the bare `clicksync.se` pointing to GitHub's Pages IPs (`185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`), so it redirects to `www`.
+
 ## Deploying the TURN Worker
 
 Most phones connect straight to each other. On some networks (school or office Wi-Fi, some mobile carriers) that is blocked, and the traffic has to go through a **TURN relay**. ClickSync uses Cloudflare's free TURN service. The TURN secret must not live in the web app, so a tiny Cloudflare Worker ([worker/turn-worker.js](worker/turn-worker.js)) hands out short-lived credentials.
@@ -62,7 +64,7 @@ Without the Worker the app still works, using STUN only. Devices that can't conn
 2. Go to **Workers & Pages → Create → Worker**, paste in [worker/turn-worker.js](worker/turn-worker.js) and deploy.
 3. In the Worker's **Settings → Variables and Secrets**, add these as secrets: `TURN_KEY_ID` (the Token ID) and `TURN_KEY_API_TOKEN` (the API token).
 4. Point the app at your Worker. Edit the default in [src/ice.ts](src/ice.ts), or set `VITE_TURN_URL` at build time, for example `VITE_TURN_URL=https://your-worker.workers.dev npm run build`.
-5. **Custom domain or fork?** The Worker only answers requests from `https://flugge00.github.io` and local dev addresses (`localhost`, `192.168.x.x`, `10.x.x.x`). For any other site, add a plain variable `ALLOWED_ORIGINS` to the Worker, e.g. `https://metronome.example.com` (comma-separated for several). Otherwise the request is refused and the app silently falls back to STUN only.
+5. **Custom domain or fork?** The Worker only answers requests from `https://www.clicksync.se`, `https://flugge00.github.io` and local dev addresses (`localhost`, `192.168.x.x`, `10.x.x.x`). For any other site, add a plain variable `ALLOWED_ORIGINS` to the Worker, e.g. `https://metronome.example.com` (comma-separated for several). Otherwise the request is refused and the app silently falls back to STUN only.
 
 The app asks the Worker once per device per day and caches the credentials in `localStorage`.
 
