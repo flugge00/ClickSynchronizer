@@ -10,7 +10,15 @@ type Msg =
   | { t: 'pong'; c0: number; h: number }
   | { t: 'state'; rev: number; segments: Segment[] }
   | { t: 'info'; name: string; rtt: number; spread: number; muted?: boolean }
-  | { t: 'roster'; players: RosterEntry[] };
+  | { t: 'roster'; players: RosterEntry[] }
+  | { t: 'push'; push: Push };
+
+/**
+ * Personal settings the host has sent to its listeners ("Override setting to listeners"). Each carries an id
+ * (host time when sent); a listener applies each id once, so it can change the setting back after.
+ */
+type Pushed<T> = { v: T; id: number };
+type Push = { accents?: Pushed<Accent[]>; subdivision?: Pushed<number>; sound?: Pushed<Sound>; subSound?: Pushed<SubSound> };
 
 type Player = { name: string; rtt: number; spread: number; muted?: boolean; path?: Path };
 /** Who is in the session, as the host tells each listener. */
@@ -36,13 +44,21 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** A valid accent list (up to 12 beats of 0/1/2), or undefined. Used for saved prefs and for what the host sends. */
+function cleanAccents(a: unknown): Accent[] | undefined {
+  if (!Array.isArray(a) || !a.length || a.length > 12 || !a.every((x) => x === 0 || x === 1 || x === 2)) return undefined;
+  return a as Accent[];
+}
 
 // ---------- preferences ----------
 const prefs = {
   bpm: 120,
   beatsPerBar: 4,
   subdivision: 2,
+  /** Personal, per beat: 2 = accent, 1 = normal, 0 = muted. */
   accents: [2, 1, 1, 1] as Accent[],
+  /** Listener: apply settings the host sends with "Override setting to listeners". */
+  hostChanges: true,
   /** 0–3 (0–300 %); above 1 is over-gain into the limiter. */
   volume: 1,
   sound: 'cowbell' as Sound,
@@ -70,6 +86,8 @@ prefs.subLevel = clamp(Number(prefs.subLevel ?? 0.6), 0, 1);
 prefs.volume = clamp(Number(prefs.volume) || 0, 0, 3);
 prefs.accent = clamp(Number(prefs.accent ?? 0.5), 0, 1);
 prefs.subdivision = [1, 2, 3, 4].includes(Number(prefs.subdivision)) ? Number(prefs.subdivision) : 2;
+prefs.accents = cleanAccents(prefs.accents) ?? [2, 1, 1, 1];
+prefs.hostChanges = prefs.hostChanges !== false;
 // Profiles from before the "calibrated" flag: a non-zero offset means someone set it.
 for (const p of prefs.profiles) p.calibrated ??= p.latency !== 0;
 const save = () => {
@@ -110,6 +128,8 @@ const STUCK_MS = 12000; // after this long without a connection, say so instead 
 const players = new Map<string, Player>();
 let roster: RosterEntry[] = []; // listener: who is in the session
 let locked = false;
+let pushed: Push = {}; // host: the latest override of each kind, also sent to late joiners
+let seenPush: Record<string, number> = {}; // listener: push ids already handled
 
 const stoppedGrid = (): Segment[] => [
   { bpm: prefs.bpm, beatsPerBar: prefs.beatsPerBar, subdivision: 1, accents: prefs.accents, playing: false, start: 0 },
@@ -117,11 +137,15 @@ const stoppedGrid = (): Segment[] => [
 let segments = stoppedGrid();
 const current = () => segments[segments.length - 1];
 
+/** This device's accents for a bar of `n` beats: beats beyond the saved list are normal (the 1 accented). */
+const myAccents = (n: number): Accent[] => Array.from({ length: n }, (_, i) => prefs.accents[i] ?? (i ? 1 : 2));
+
 /**
- * Subdivision is personal: the shared grid only fixes the beats, and each device fills them with
- * its own subdivision. Every segment starts on a downbeat, so any subdivision lines up with it.
+ * Subdivision and accents are personal: the shared grid only fixes the beats, and each device fills
+ * them with its own subdivision and accents. Every segment starts on a downbeat, so any subdivision
+ * lines up with it.
  */
-const localGrid = () => segments.map((s) => (s.subdivision === prefs.subdivision ? s : { ...s, subdivision: prefs.subdivision }));
+const localGrid = () => segments.map((s) => ({ ...s, subdivision: prefs.subdivision, accents: myAccents(s.beatsPerBar) }));
 const playGrid = () => metro.setSegments(localGrid());
 
 function setSubdivision(sub: number) {
@@ -131,14 +155,35 @@ function setSubdivision(sub: number) {
   render();
 }
 
+function setAccents(accents: Accent[]) {
+  prefs.accents = accents;
+  save();
+  playGrid();
+  render();
+}
+
+function setSound(s: Sound) {
+  prefs.sound = s;
+  metro.setSound(s);
+  save();
+  if (settings.open) renderSettings();
+}
+
+function setSubSound(s: SubSound) {
+  prefs.subSound = s;
+  metro.setSubSound(s);
+  save();
+  if (settings.open) renderSettings();
+}
+
 // ---------- controlling the grid (solo / host) ----------
 function change(patch: Partial<Settings> & { playing?: boolean }) {
   if (role === 'listener') return;
   const cur = current();
   const next: Segment = { ...cur, ...patch };
-  if (patch.beatsPerBar) {
-    next.accents = Array.from({ length: patch.beatsPerBar }, (_, i) => cur.accents[i] ?? (i ? 1 : 2));
-  }
+  if (patch.beatsPerBar) prefs.accents = myAccents(patch.beatsPerBar);
+  // Every device plays its own accents; the host's are in the grid only for older versions of the app.
+  next.accents = myAccents(next.beatsPerBar);
   const now = clock.now();
   const t = now + LEAD_MS[role];
   next.start = cur.playing && next.playing ? changePoint(segments, t) : t;
@@ -147,8 +192,8 @@ function change(patch: Partial<Settings> & { playing?: boolean }) {
   playGrid();
   net?.send({ t: 'state', rev, segments });
 
-  const { bpm, beatsPerBar, accents } = next;
-  Object.assign(prefs, { bpm, beatsPerBar, accents });
+  const { bpm, beatsPerBar } = next;
+  Object.assign(prefs, { bpm, beatsPerBar });
   save();
   render();
 }
@@ -174,6 +219,7 @@ function startHost(roomCode = newCode(), reclaimTries = 0) {
     onJoin(id) {
       players.set(id, { name: '', rtt: 0, spread: 0 });
       room.send({ t: 'state', rev, segments }, id);
+      sendPush(id);
       sendRoster(true);
       render();
     },
@@ -237,6 +283,27 @@ function sendRoster(force = false) {
   }
 }
 
+// ---------- host: "Override setting to listeners" ----------
+const SUB_NAMES: Record<number, string> = { 1: 'quarter notes', 2: 'eighth notes', 3: 'triplets', 4: 'sixteenth notes' };
+const SOUND_NAMES: Record<Sound, string> = { sharp: 'Sharp', beep: 'Beep', wood: 'Wood', tick: 'Tick', cowbell: 'Cowbell', clave: 'Clave' };
+const SUB_SOUND_NAMES: Record<SubSound, string> = { same: 'Same', shaker: 'Shaker', cabasa: 'Cabasa', tambourine: 'Tambourine' };
+
+/** Sends the latest pushes (to one listener, or everyone). Ids make repeats harmless. */
+function sendPush(to?: string) {
+  if (role === 'host' && Object.keys(pushed).length) net?.send({ t: 'push', push: pushed }, to);
+}
+
+let lastPushId = 0;
+/** Host: overrides a setting on every listener (each can change it back afterwards). The host's own settings stay as they are. */
+function pushToListeners<K extends keyof Push>(key: K, v: NonNullable<Push[K]>['v'], what: string) {
+  if (role !== 'host') return;
+  lastPushId = Math.max(Date.now(), lastPushId + 1);
+  pushed = { ...pushed, [key]: { v, id: lastPushId } };
+  sendPush();
+  const n = players.size;
+  showToast(n ? `${what} sent to ${n} listener${n === 1 ? '' : 's'}` : `${what} will be sent to listeners when they join`);
+}
+
 // ---------- listening ----------
 function startListener(roomCode: string) {
   metro.unlock();
@@ -246,6 +313,7 @@ function startListener(roomCode: string) {
   rev = -1;
   lastOk = Date.now();
   hostPath = undefined;
+  seenPush = {};
   clock.reset();
   segments = stoppedGrid();
   playGrid();
@@ -276,6 +344,7 @@ function startListener(roomCode: string) {
         segments = m.segments;
       }
       if (m.t === 'roster' && Array.isArray(m.players)) roster = m.players.slice(0, 50);
+      if (m.t === 'push' && m.push && typeof m.push === 'object') applyPush(m.push);
       if (clock.synced) playGrid();
       render();
     },
@@ -286,6 +355,32 @@ function startListener(roomCode: string) {
   });
   net = room;
   render();
+}
+
+/**
+ * Listener: takes over settings the host pushed, each one once. The listener can change them back
+ * afterwards. With "Enable host setting changes" off, pushes are noted but not applied, so turning
+ * it on later only affects new pushes.
+ */
+function applyPush(p: Push) {
+  const changed: string[] = [];
+  const take = <K extends keyof Push>(key: K, valid: (v: unknown) => boolean, apply: (v: NonNullable<Push[K]>['v']) => void, what: string) => {
+    const item = p[key];
+    if (!item || typeof item.id !== 'number' || item.id <= (seenPush[key] ?? 0) || !valid(item.v)) return;
+    seenPush[key] = item.id;
+    if (!prefs.hostChanges) return;
+    apply(item.v as NonNullable<Push[K]>['v']);
+    changed.push(what);
+  };
+  take('accents', (v) => !!cleanAccents(v), (v) => setAccents(v), 'accents');
+  take('subdivision', (v) => [1, 2, 3, 4].includes(v as number), (v) => setSubdivision(v), `subdivision to ${SUB_NAMES[p.subdivision?.v ?? 0]}`);
+  take('sound', (v) => SOUNDS.includes(v as Sound), (v) => setSound(v), `sound to ${SOUND_NAMES[p.sound?.v as Sound]}`);
+  take('subSound', (v) => SUB_SOUNDS.includes(v as SubSound), (v) => setSubSound(v), `subdivision sound to ${SUB_SOUND_NAMES[p.subSound?.v as SubSound]}`);
+  if (!changed.length) return;
+  // One change reads as a sentence; several (e.g. on joining) are just listed.
+  const list = changed.length === 1 ? changed : changed.map((c) => c.split(' to ')[0]);
+  const text = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
+  showToast(`The host changed your ${text}`);
 }
 
 /** Tells the host who we are and how we are doing. Sent after every sync and whenever name or mute changes. */
@@ -304,9 +399,10 @@ function leave() {
   sessionStorage.removeItem('hostCode');
   history.replaceState(null, '', location.pathname);
   roster = [];
+  pushed = {};
+  closeTip();
   if (role === 'listener') {
     clock.reset();
-    metro.muted.clear();
     segments = stoppedGrid();
     playGrid();
     rev = 0;
@@ -324,6 +420,7 @@ setInterval(() => {
   }
   if (role === 'host') {
     net?.send({ t: 'state', rev, segments });
+    sendPush();
     sendRoster(true); // heartbeat: a listener that missed an update catches up
   }
   checkLatencyDrift();
@@ -356,10 +453,11 @@ function render() {
       }),
     );
   }
+  const accents = myAccents(s.beatsPerBar);
   [...beatsEl.children].forEach((b, i) => {
     const el = b as HTMLElement;
-    el.dataset.accent = String(s.accents[i] ?? 1);
-    el.classList.toggle('muted', metro.muted.has(i));
+    el.dataset.accent = String(accents[i]);
+    el.setAttribute('aria-label', `Beat ${i + 1}: ${['muted', 'normal', 'accent'][accents[i]]}`);
     if (!s.playing) el.classList.remove('now');
   });
 
@@ -375,6 +473,9 @@ function render() {
   if (readonly && document.activeElement !== listenName) listenName.value = prefs.name;
   document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('.host-control').forEach((el) => (el.disabled = readonly));
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((v) => (v.hidden = v.dataset.view !== role));
+  document.querySelectorAll<HTMLElement>('[data-host-only]').forEach((v) => (v.hidden = role !== 'host'));
+  $('hostChangesField').hidden = role === 'host';
+  if (role !== 'host') closeTip();
   $('hostCode').textContent = $('listenCode').textContent = code;
   if (readonly) {
     const pill = $('listenPath');
@@ -512,7 +613,7 @@ metro.onTick = (t) => {
     el.classList.add('on');
   }
   [...beatsEl.children].forEach((b, i) => b.classList.toggle('now', i === t.beat));
-  if (prefs.flash && t.accent && !metro.muted.has(t.beat)) {
+  if (prefs.flash && t.accent) {
     $('flash').animate([{ opacity: t.accent === 2 ? 0.9 : 0.45 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
   }
 };
@@ -623,18 +724,17 @@ document.querySelectorAll<HTMLElement>('[data-sub]').forEach((b) =>
   b.addEventListener('click', () => setSubdivision(Number(b.dataset.sub))),
 );
 
-// Beat dots: host cycles accent → normal → silent; listeners mute beats locally.
+// Beat dots: everyone sets their own accents, cycling accent → normal → muted.
+/** This device's accents with beat `i` moved one step along the cycle. */
+function cycledAccents(i: number): Accent[] {
+  const accents = myAccents(current().beatsPerBar);
+  accents[i] = ((accents[i] + 2) % 3) as Accent;
+  return accents;
+}
 beatsEl.addEventListener('click', (e) => {
   const i = Number((e.target as HTMLElement).closest<HTMLElement>('.beat')?.dataset.i);
   if (Number.isNaN(i)) return;
-  if (role === 'listener') {
-    if (!metro.muted.delete(i)) metro.muted.add(i);
-    render();
-  } else {
-    const accents = [...current().accents];
-    accents[i] = ((accents[i] + 2) % 3) as Accent;
-    change({ accents });
-  }
+  setAccents(cycledAccents(i));
 });
 
 let taps: number[] = [];
@@ -725,6 +825,7 @@ const volume = $<HTMLInputElement>('volume');
 const latency = $<HTMLInputElement>('latency');
 const profileSelect = $<HTMLSelectElement>('profile');
 const flashToggle = $<HTMLInputElement>('flashToggle');
+const hostChangesToggle = $<HTMLInputElement>('hostChangesToggle');
 const accentStrength = $<HTMLInputElement>('accentStrength');
 const subLevel = $<HTMLInputElement>('subLevel');
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -743,6 +844,7 @@ function renderSettings() {
   $('calibSummaryState').textContent = p.calibrated ? `Offset ${ms(p.latency)}` : 'Not calibrated yet';
   $('calibSummaryState').classList.toggle('needs', !p.calibrated);
   flashToggle.checked = prefs.flash;
+  hostChangesToggle.checked = prefs.hostChanges;
   document.querySelectorAll<HTMLElement>('[data-sound]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.sound === prefs.sound));
   });
@@ -791,26 +893,24 @@ flashToggle.addEventListener('change', () => {
   prefs.flash = flashToggle.checked;
   save();
 });
+hostChangesToggle.addEventListener('change', () => {
+  prefs.hostChanges = hostChangesToggle.checked;
+  save();
+});
 document.querySelectorAll<HTMLElement>('[data-sound]').forEach((b) =>
   b.addEventListener('click', () => {
-    prefs.sound = b.dataset.sound as Sound;
-    metro.setSound(prefs.sound);
+    setSound(b.dataset.sound as Sound);
     metro.unlock();
     metro.preview(3, prefs.subdivision);
-    save();
-    renderSettings();
   }),
 );
 // Subdivision previews use at least eighths, so there is something between the beats to hear.
 const previewSubs = () => metro.preview(2, Math.max(2, prefs.subdivision));
 document.querySelectorAll<HTMLElement>('[data-subsound]').forEach((b) =>
   b.addEventListener('click', () => {
-    prefs.subSound = b.dataset.subsound as SubSound;
-    metro.setSubSound(prefs.subSound);
+    setSubSound(b.dataset.subsound as SubSound);
     metro.unlock();
     previewSubs();
-    save();
-    renderSettings();
   }),
 );
 subLevel.addEventListener('input', () => {
@@ -1041,6 +1141,163 @@ hostName.addEventListener('input', () => {
   prefs.name = hostName.value.trim().slice(0, 20);
   save();
   sendRoster();
+});
+
+// ---------- toast ----------
+// A short note at the bottom, e.g. when the host changed your settings. It goes inside an open
+// dialog when there is one, since a modal dialog covers everything else.
+const toast = document.createElement('div');
+toast.className = 'toast';
+toast.setAttribute('role', 'status');
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+function showToast(text: string) {
+  (document.querySelector('dialog[open]') ?? document.body).append(toast);
+  toast.textContent = text;
+  toast.classList.remove('show');
+  void toast.offsetWidth; // restart the animation
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+// ---------- press and hold: "Override setting to listeners" ----------
+// Accents, subdivision and sounds are personal. The host can press and hold one on a touch screen,
+// or right-click it with a mouse, to get an "Override setting to listeners" button. It sends the
+// setting to every listener and leaves the host's own settings as they are.
+const HOLD_MS = 500;
+const tip = document.createElement('div');
+tip.className = 'push-tip';
+tip.hidden = true;
+const tipBtn = document.createElement('button');
+tipBtn.type = 'button';
+tipBtn.className = 'btn primary';
+tipBtn.textContent = 'Override setting to listeners';
+const tipWhat = document.createElement('div');
+tipWhat.className = 'push-tip-what';
+tip.append(tipWhat, tipBtn);
+let tipAction: (() => void) | undefined;
+let tipAnchor: HTMLElement | undefined;
+
+/** Shows the tip at `anchor`; `what` says what will be sent. */
+function openTip(anchor: HTMLElement, what: string, action: () => void) {
+  tipAction = action;
+  tipWhat.textContent = what;
+  tipAnchor = anchor;
+  (anchor.closest('dialog') ?? document.body).append(tip);
+  tip.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const w = tip.offsetWidth;
+  const h = tip.offsetHeight;
+  const left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8);
+  const above = r.top - h - 12 >= 8;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${above ? r.top - h - 12 : r.bottom + 12}px`;
+  tip.style.setProperty('--arrow-x', `${clamp(r.left + r.width / 2 - left, 16, w - 16)}px`);
+  tip.dataset.side = above ? 'above' : 'below';
+  anchor.classList.add('holding');
+  tipBtn.focus({ preventScroll: true });
+  navigator.vibrate?.(12);
+}
+
+function closeTip() {
+  if (tip.hidden) return;
+  tip.hidden = true;
+  tipAction = undefined;
+  tipAnchor?.classList.remove('holding');
+  tipAnchor = undefined;
+}
+
+tipBtn.addEventListener('click', () => {
+  const action = tipAction;
+  closeTip();
+  action?.();
+});
+// Anything else closes it: a tap elsewhere, Escape, scrolling, or the page changing size.
+document.addEventListener('pointerdown', (e) => !tip.contains(e.target as Node) && closeTip(), true);
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.key !== 'Escape' || tip.hidden) return;
+    e.preventDefault(); // close the tip, not the dialog behind it
+    e.stopPropagation();
+    closeTip();
+  },
+  true,
+);
+document.addEventListener('scroll', closeTip, true);
+addEventListener('resize', closeTip);
+for (const d of [settings, calibDialog, joinDialog]) d.addEventListener('close', closeTip);
+
+/**
+ * Host only: pressing and holding (touch or pen) or right-clicking (mouse) an element matching
+ * `selector` inside `root` offers `action` for listeners. A mouse hold is just a click.
+ */
+function holdForListeners(root: HTMLElement, selector: string, offer: (el: HTMLElement) => { what: string; send: () => void }) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let start: { x: number; y: number } | undefined;
+  let held = false; // swallow the click that follows a hold
+  const target = (e: Event) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>(selector);
+    return el && root.contains(el) ? el : undefined;
+  };
+  const cancel = () => {
+    clearTimeout(timer);
+    start = undefined;
+  };
+  const open = (el: HTMLElement) => {
+    cancel();
+    held = true;
+    const { what, send } = offer(el);
+    openTip(el, what, send);
+  };
+  root.addEventListener('pointerdown', (e) => {
+    held = false;
+    const el = target(e);
+    if (role !== 'host' || !el || e.pointerType === 'mouse' || e.button !== 0) return;
+    start = { x: e.clientX, y: e.clientY };
+    clearTimeout(timer);
+    timer = setTimeout(() => open(el), HOLD_MS);
+  });
+  root.addEventListener('pointermove', (e) => {
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel();
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) root.addEventListener(type, cancel);
+  // Right-click, Android's long press and the keyboard menu key all arrive here.
+  root.addEventListener('contextmenu', (e) => {
+    const el = target(e);
+    if (!el) return;
+    e.preventDefault();
+    if (role === 'host' && tipAnchor !== el) open(el);
+  });
+  root.addEventListener(
+    'click',
+    (e) => {
+      if (!held) return;
+      held = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
+}
+
+// What the host sends: the accent pattern it has now, or the option it pressed (without selecting it).
+holdForListeners(beatsEl, '.beat', () => ({
+  what: 'Sends your accent pattern',
+  send: () => pushToListeners('accents', myAccents(current().beatsPerBar), 'Accents'),
+}));
+holdForListeners($('subdivision'), '[data-sub]', (el) => {
+  const sub = Number(el.dataset.sub);
+  const name = SUB_NAMES[sub][0].toUpperCase() + SUB_NAMES[sub].slice(1);
+  return { what: `Subdivision: ${name}`, send: () => pushToListeners('subdivision', sub, name) };
+});
+holdForListeners(settings, '[data-sound]', (el) => {
+  const s = el.dataset.sound as Sound;
+  return { what: `Sound: ${SOUND_NAMES[s]}`, send: () => pushToListeners('sound', s, SOUND_NAMES[s]) };
+});
+holdForListeners(settings, '[data-subsound]', (el) => {
+  const s = el.dataset.subsound as SubSound;
+  return { what: `Subdivision sound: ${SUB_SOUND_NAMES[s]}`, send: () => pushToListeners('subSound', s, `${SUB_SOUND_NAMES[s]} subdivision sound`) };
 });
 
 // ---------- start ----------

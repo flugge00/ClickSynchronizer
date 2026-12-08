@@ -158,7 +158,6 @@ export class Metronome {
   subLevel = 0.6;
   /** Manual calibration: positive = this device's audio is heard late, so play earlier. */
   latencyMs = 0;
-  muted = new Set<number>();
   /** Fires when a tick is heard (for visuals). Driven by the clock, so it keeps going even if audio fails. */
   onTick: (t: Tick) => void = () => {};
   /** Fires when the audio health changes. */
@@ -431,7 +430,7 @@ export class Metronome {
       const at = (tick.time + toPerf - this.latencyMs) / 1000 + this.audioOffset;
       if (at > ctx.currentTime + lookahead) break;
       this.cursor = tick.time;
-      if (at < ctx.currentTime || tick.accent === 0 || this.muted.has(tick.beat)) continue;
+      if (at < ctx.currentTime || tick.accent === 0) continue;
       const subdivision = segmentAt(this.segments, tick.time).subdivision;
       for (const node of this.hit(ctx, at, tick.accent === 2, tick.sub, subdivision)) this.scheduled.push({ time: tick.time, node });
     }
