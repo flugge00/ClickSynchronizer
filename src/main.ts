@@ -1295,7 +1295,7 @@ function renderCalibWarn() {
   const show = needed && !snoozed && $('latencyWarn').hidden;
   $('calibWarn').hidden = !show;
   if (show) {
-    $('calibWarnText').textContent = `"${profile().name}" isn't calibrated yet, so your click may be off from the others'. It takes about 15 seconds.`;
+    $('calibWarnText').textContent = `"${profile().name}" isn't calibrated yet, so your click may be off from the others'.`;
   }
 }
 

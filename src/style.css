@@ -430,6 +430,18 @@ input[type='range'] {
   font-size: 1.05rem;
 }
 
+/* Six sounds as one control on two rows of three. */
+#sound {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  height: auto;
+}
+
+#sound button {
+  min-height: 40px;
+}
+
 .seg + .seg {
   margin-top: 6px;
 }
@@ -656,7 +668,34 @@ input[type='range'] {
 }
 
 .profile select {
-  padding-right: 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 40px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  background-color: var(--bg);
+  /* Chevron drawn from two gradients so it follows the theme colour. */
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 22px) 50%,
+    calc(100% - 16px) 50%;
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
+}
+
+.profile select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.profile select option {
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* Calibration popup: the profile picker gets its own row so names and offsets aren't cut off. */
@@ -1384,8 +1423,27 @@ html.focus-mode .bar {
   width: 52px;
 }
 
-.focus-bpm {
+.focus-tempo {
   flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.focus-tempo .round {
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+
+.focus-tempo .round:disabled {
+  visibility: hidden;
+}
+
+.focus-bpm {
+  min-width: 5.5rem;
   display: flex;
   align-items: baseline;
   justify-content: center;
