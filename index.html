@@ -123,12 +123,32 @@
         </div>
 
         <div id="actions" class="actions">
-          <button id="tap" class="btn host-control">Tap</button>
-          <button id="play" class="btn primary host-control">Start</button>
+          <button id="tap" class="btn host-control" title="Tap tempo (T)">Tap</button>
+          <button id="play" class="btn primary host-control" title="Start / stop (Space)">Start</button>
         </div>
         <div id="listenState" class="listen-state" role="status" hidden>
           <span id="listenDot" class="dot"></span><span id="listenText"></span>
           <span id="mutedBadge" class="badge" hidden>Muted</span>
+        </div>
+      </section>
+
+      <section id="setlist" class="card setlist" aria-labelledby="setlistTitle">
+        <div class="setlist-head">
+          <h2 id="setlistTitle">Setlist</h2>
+          <button type="button" id="setlistEdit" class="btn ghost small-btn" aria-pressed="false">Edit</button>
+        </div>
+        <ol id="songs" class="songs"></ol>
+        <button type="button" id="saveSong" class="btn wide">Save current as song</button>
+        <form id="songForm" class="song-form" hidden>
+          <input id="songName" maxlength="40" placeholder="Song name" aria-label="Song name" autocomplete="off" required />
+          <button class="btn primary">Save</button>
+          <button type="button" id="songCancel" class="btn ghost">Cancel</button>
+        </form>
+        <div id="setlistTools" class="setlist-tools" hidden>
+          <button type="button" id="shareSetlist" class="btn">Share link</button>
+          <button type="button" id="exportSetlist" class="btn">Export</button>
+          <button type="button" id="importSetlist" class="btn">Import</button>
+          <input id="setlistFile" type="file" accept=".json,application/json" hidden />
         </div>
       </section>
 
@@ -316,6 +336,8 @@
             <button type="button" data-theme="dark">Dark</button>
           </div>
         </div>
+
+        <button type="button" id="openKeys" class="btn ghost wide mouse-only">Keyboard shortcuts</button>
       </form>
     </dialog>
 
@@ -403,6 +425,27 @@
           <li>Confirm with <strong>Add</strong> or <strong>Install</strong>.</li>
         </ol>
         <p class="muted small">ClickSync then opens from its own icon, full screen, without the browser bars.</p>
+      </form>
+    </dialog>
+
+    <dialog id="keysDialog">
+      <form method="dialog">
+        <header class="dialog-head">
+          <h2>Keyboard shortcuts</h2>
+          <button class="icon-btn" aria-label="Close">✕</button>
+        </header>
+        <dl class="keys">
+          <dt><kbd>Space</kbd></dt><dd>Start / stop</dd>
+          <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Tempo ±1</dd>
+          <dt><kbd>Shift</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Tempo ±5</dd>
+          <dt><kbd>T</kbd></dt><dd>Tap tempo</dd>
+          <dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>Song in the setlist</dd>
+          <dt><kbd>Page Down</kbd> <kbd>N</kbd></dt><dd>Next song</dd>
+          <dt><kbd>Page Up</kbd> <kbd>P</kbd></dt><dd>Previous song</dd>
+          <dt><kbd>M</kbd></dt><dd>Mute</dd>
+          <dt><kbd>F</kbd></dt><dd>Focus view</dd>
+          <dt><kbd>?</kbd></dt><dd>Keyboard shortcuts</dd>
+        </dl>
       </form>
     </dialog>
 

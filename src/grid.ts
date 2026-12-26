@@ -5,6 +5,12 @@
 /** 2 = accent, 1 = normal, 0 = silent */
 export type Accent = 0 | 1 | 2;
 
+/** A valid accent list (up to 12 beats of 0/1/2), or undefined. Used for saved prefs and for what others send. */
+export function cleanAccents(a: unknown): Accent[] | undefined {
+  if (!Array.isArray(a) || !a.length || a.length > 12 || !a.every((x) => x === 0 || x === 1 || x === 2)) return undefined;
+  return a as Accent[];
+}
+
 export interface Settings {
   bpm: number;
   beatsPerBar: number;

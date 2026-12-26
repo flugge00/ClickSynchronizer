@@ -11,6 +11,8 @@ A metronome that keeps a whole group on the **same, tightly synced click**, each
 - **Latency calibration.** Each device has a latency-offset slider and a tap-along test. The output latency the browser reports is already taken into account. If that reported latency later changes by 20 ms or more, or the audio output device changes, the app shows a warning to re-check.
 - **Override setting to listeners.** The host can press and hold a beat, a subdivision or a sound in Settings on a phone, or right-click it on a computer, and pick *Override setting to listeners*. On a beat this sends the host's whole accent pattern; on a subdivision or sound it sends the option pressed. It goes to every listener, including anyone who joins later, and the host's own settings stay as they are. A listener can still change it back, and can turn off *Enable host setting changes* in Settings to keep their own settings.
 - **Who's here.** The host sends a roster to every listener, so everyone can see who is in the session and who is muted.
+- **Setlist.** *Save current as song* stores the tempo, beats per bar, subdivision and accents under a name, on this device. Tap a song to load it. While playing, it switches on a coming downbeat like any other change, so it needs nothing new in the protocol: listeners get the tempo and beats per bar, and the subdivision and accents only change on the host's own device. If you change a loaded song, a *Save* button appears on it. *Edit* lets you rename, reorder and delete songs, and *Share link*, *Export* and *Import* move a setlist between devices. The link carries the whole setlist in the URL (`#/setlist/…`). Opening a link or importing a file adds the songs to your list and never replaces it. Listeners don't see the setlist.
+- **Keyboard shortcuts.** Space start/stop, ↑/↓ tempo (Shift for ±5), T tap tempo, 1–9 pick a song, Page Down/N and Page Up/P next and previous song (Bluetooth page-turner pedals send these), M mute, F focus view, ? lists them all.
 
 ## Sound
 
@@ -34,6 +36,7 @@ Phones pause or break Web Audio without telling the page: on iOS, calls, other a
 | File | Role |
 |---|---|
 | [src/grid.ts](src/grid.ts) | Pure beat-grid math: next tick, change points, segments |
+| [src/setlist.ts](src/setlist.ts) | Setlist songs: validation, share-link encoding, export file format |
 | [src/metronome.ts](src/metronome.ts) | Web Audio lookahead scheduler and click sounds |
 | [src/sounds/](src/sounds/) | Instrument samples (VCSL, CC0) |
 | [src/clock.ts](src/clock.ts) | Clock-offset estimation |

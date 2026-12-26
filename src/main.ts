@@ -1,8 +1,9 @@
 import QRCode from 'qrcode';
 import './style.css';
 import { Clock } from './clock';
-import { changePoint, nextTick, segmentAt, withSegment, type Accent, type Segment, type Settings, type Tick } from './grid';
+import { changePoint, cleanAccents, nextTick, segmentAt, withSegment, type Accent, type Segment, type Settings, type Tick } from './grid';
 import { Metronome, SOUNDS, SUB_SOUNDS, type Sound, type SubSound } from './metronome';
+import { cleanSongs, decodeSetlist, encodeSetlist, MAX_SONGS, parseSetlistFile, sameSong, setlistFile, SONG_NAME_MAX, type Song } from './setlist';
 import { hostRoom, joinRoom, type Path, type Transport } from './transport';
 
 type Msg =
@@ -46,11 +47,6 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-/** A valid accent list (up to 12 beats of 0/1/2), or undefined. Used for saved prefs and for what the host sends. */
-function cleanAccents(a: unknown): Accent[] | undefined {
-  if (!Array.isArray(a) || !a.length || a.length > 12 || !a.every((x) => x === 0 || x === 1 || x === 2)) return undefined;
-  return a as Accent[];
-}
 
 // ---------- preferences ----------
 const prefs = {
@@ -80,6 +76,9 @@ const prefs = {
   /** Focus view: big visual beat for playing, instead of the controls. */
   focus: false,
   focusStyle: 'pendulum' as FocusStyle,
+  /** Setlist: saved songs, and the index of the one last picked (-1 for none). */
+  songs: [] as Song[],
+  song: -1,
 };
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem('clicksync') ?? '{}'));
@@ -95,6 +94,8 @@ prefs.accents = cleanAccents(prefs.accents) ?? [2, 1, 1, 1];
 prefs.hostChanges = prefs.hostChanges !== false;
 prefs.focus = prefs.focus === true;
 if (prefs.focusStyle !== 'pattern') prefs.focusStyle = 'pendulum';
+prefs.songs = cleanSongs(prefs.songs);
+prefs.song = Number.isInteger(prefs.song) && prefs.songs[prefs.song] ? prefs.song : -1;
 // Profiles from before the "calibrated" flag: a non-zero offset means someone set it.
 for (const p of prefs.profiles) p.calibrated ??= p.latency !== 0;
 const save = () => {
@@ -502,6 +503,7 @@ function render() {
   renderStatus();
   renderMediaSession();
   if (role === 'host') renderPlayers();
+  renderSetlist();
   updateWakeLock();
 }
 
@@ -701,7 +703,7 @@ function setLocked(on: boolean) {
   locked = on;
   if (on) {
     metro.unlock();
-    for (const d of [settings, calibDialog, joinDialog, installDialog]) if (d.open) d.close();
+    for (const d of [settings, calibDialog, joinDialog, installDialog, keysDialog]) if (d.open) d.close();
     $('lockBeat').textContent = '–';
     $('lockBeat').className = 'lock-beat';
   }
@@ -991,11 +993,254 @@ beatsEl.addEventListener('click', (e) => {
 });
 
 let taps: number[] = [];
-$('tap').addEventListener('pointerdown', (e) => {
-  if (taps.length && e.timeStamp - taps[taps.length - 1] > 2000) taps = [];
-  taps = [...taps, e.timeStamp].slice(-5);
+/** Tap tempo: the average of the last few taps, starting over after a 2 s pause. */
+function tap(time: number) {
+  if (taps.length && time - taps[taps.length - 1] > 2000) taps = [];
+  taps = [...taps, time].slice(-5);
   if (taps.length > 1) setBpm(60000 / ((taps[taps.length - 1] - taps[0]) / (taps.length - 1)));
+}
+$('tap').addEventListener('pointerdown', (e) => tap(e.timeStamp));
+
+// ---------- setlist ----------
+// Songs saved on this device (solo or host). Picking one changes tempo and beats per bar through
+// the normal grid, so while playing it switches on a coming downbeat. Its subdivision and accents
+// are personal, so they only change on this device.
+const songList = $('songs');
+let editingSetlist = false;
+let namingSong = false; // the inline "Song name" form is open
+let confirmDelete = -1; // song whose delete button was pressed once and now asks to be pressed again
+
+/** The current settings as a song (without a name). */
+const songNow = (): Song => {
+  const s = current();
+  return { name: '', bpm: s.bpm, beatsPerBar: s.beatsPerBar, subdivision: prefs.subdivision, accents: myAccents(s.beatsPerBar) };
+};
+const matchesNow = (s: Song) => sameSong(s, { ...songNow(), name: s.name });
+
+function loadSong(i: number) {
+  const s = prefs.songs[i];
+  if (!s || role === 'listener') return;
+  prefs.song = i;
+  prefs.accents = [...s.accents];
+  prefs.subdivision = s.subdivision;
+  change({ bpm: s.bpm, beatsPerBar: s.beatsPerBar }); // saves and renders
+}
+
+/** Next (+1) or previous (-1) song; with none picked yet, the first or last. */
+function stepSong(d: 1 | -1) {
+  const n = prefs.songs.length;
+  if (!n) return;
+  loadSong(prefs.song < 0 ? (d > 0 ? 0 : n - 1) : clamp(prefs.song + d, 0, n - 1));
+}
+
+function saveSongs() {
+  save();
+  renderSetlist();
+}
+
+function addSongs(songs: Song[]) {
+  if (!songs.length) return showToast('No songs found');
+  const fresh = songs.filter((s, i) => !prefs.songs.some((o) => sameSong(o, s)) && songs.findIndex((o) => sameSong(o, s)) === i);
+  const added = fresh.slice(0, MAX_SONGS - prefs.songs.length);
+  prefs.songs.push(...added);
+  saveSongs();
+  if (added.length) showToast(`Added ${added.length} song${added.length === 1 ? '' : 's'} to your setlist`);
+  else showToast(fresh.length ? `The setlist is full (${MAX_SONGS} songs)` : 'Those songs are already in your setlist');
+}
+
+let setlistKey = '';
+function renderSetlist() {
+  $('setlist').hidden = role === 'listener';
+  if (role === 'listener') return;
+  const active = prefs.songs[prefs.song];
+  const changed = !!active && !matchesNow(active);
+  // render() runs often: only rebuild the list when something in it changed.
+  const key = JSON.stringify([prefs.songs, prefs.song, changed, editingSetlist, namingSong, confirmDelete]);
+  if (key === setlistKey) return;
+  setlistKey = key;
+
+  const editBtn = $('setlistEdit');
+  editBtn.textContent = editingSetlist ? 'Done' : 'Edit';
+  editBtn.setAttribute('aria-pressed', String(editingSetlist));
+  $('setlistTools').hidden = !editingSetlist;
+  $('saveSong').hidden = editingSetlist || namingSong;
+  $('songForm').hidden = editingSetlist || !namingSong;
+  $<HTMLButtonElement>('saveSong').disabled = prefs.songs.length >= MAX_SONGS;
+  $<HTMLButtonElement>('shareSetlist').disabled = $<HTMLButtonElement>('exportSetlist').disabled = !prefs.songs.length;
+
+  const button = (cls: string, act: string, i: number, label: string, text: string) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.dataset.act = act;
+    b.dataset.i = String(i);
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.textContent = text;
+    return b;
+  };
+  songList.replaceChildren(
+    ...prefs.songs.map((s, i) => {
+      const li = document.createElement('li');
+      li.className = 'song';
+      if (editingSetlist) {
+        const input = document.createElement('input');
+        input.className = 'song-rename';
+        input.value = s.name;
+        input.maxLength = SONG_NAME_MAX;
+        input.dataset.i = String(i);
+        input.setAttribute('aria-label', `Name of song ${i + 1}`);
+        const up = button('song-icon', 'up', i, `Move "${s.name}" up`, '↑');
+        const down = button('song-icon', 'down', i, `Move "${s.name}" down`, '↓');
+        up.disabled = i === 0;
+        down.disabled = i === prefs.songs.length - 1;
+        // Delete takes two presses: the first turns the button into "Delete".
+        const asking = confirmDelete === i;
+        const del = button(asking ? 'song-icon confirm' : 'song-icon', 'delete', i, asking ? `Press again to delete "${s.name}"` : `Delete "${s.name}"`, asking ? 'Delete' : '✕');
+        li.append(input, up, down, del);
+        return li;
+      }
+      if (i === prefs.song) li.classList.add('active');
+      const load = button('song-load', 'load', i, `${s.name}, ${s.bpm} BPM, ${s.beatsPerBar} beats per bar`, '');
+      const num = document.createElement('span');
+      num.className = 'song-num';
+      num.textContent = String(i + 1);
+      const name = document.createElement('span');
+      name.className = 'song-name';
+      name.textContent = s.name;
+      const dots = document.createElement('span');
+      dots.className = 'song-dots';
+      dots.append(...s.accents.map((a) => Object.assign(document.createElement('i'), { className: `a${a}` })));
+      const bpm = document.createElement('span');
+      bpm.className = 'song-bpm';
+      bpm.textContent = String(s.bpm);
+      load.append(num, name, dots, bpm);
+      li.append(load);
+      // Picked, then changed: offer to keep the change in the song.
+      if (i === prefs.song && changed) li.append(button('btn song-update', 'update', i, `Save the current settings to "${s.name}"`, 'Save'));
+      return li;
+    }),
+  );
+}
+
+songList.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+  if (!b) return;
+  const i = Number(b.dataset.i);
+  const s = prefs.songs[i];
+  if (!s) return;
+  const asked = confirmDelete;
+  confirmDelete = -1;
+  if (b.dataset.act === 'load') {
+    metro.unlock();
+    loadSong(i);
+  } else if (b.dataset.act === 'update') {
+    prefs.songs[i] = { ...songNow(), name: s.name };
+    saveSongs();
+  } else if (b.dataset.act === 'up' || b.dataset.act === 'down') {
+    const j = i + (b.dataset.act === 'up' ? -1 : 1);
+    if (!prefs.songs[j]) return;
+    [prefs.songs[i], prefs.songs[j]] = [prefs.songs[j], prefs.songs[i]];
+    if (prefs.song === i) prefs.song = j;
+    else if (prefs.song === j) prefs.song = i;
+    saveSongs();
+    songList.querySelector<HTMLElement>(`[data-act="${b.dataset.act}"][data-i="${j}"]:not(:disabled)`)?.focus();
+  } else if (b.dataset.act === 'delete') {
+    if (asked !== i) {
+      confirmDelete = i;
+      renderSetlist();
+      songList.querySelector<HTMLElement>(`[data-act="delete"][data-i="${i}"]`)?.focus();
+      return;
+    }
+    prefs.songs.splice(i, 1);
+    if (prefs.song === i) prefs.song = -1;
+    else if (prefs.song > i) prefs.song--;
+    saveSongs();
+  }
 });
+// Renames are saved when the field is left (or Enter is pressed), so the list isn't rebuilt mid-typing.
+songList.addEventListener('change', (e) => {
+  const input = e.target as HTMLInputElement;
+  const s = prefs.songs[Number(input.dataset.i)];
+  if (!s || !input.matches('.song-rename')) return;
+  const name = input.value.trim().slice(0, SONG_NAME_MAX);
+  if (name) s.name = name;
+  saveSongs();
+});
+songList.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.target as HTMLElement).matches('.song-rename')) (e.target as HTMLInputElement).blur();
+});
+
+// Naming a new song happens in the card itself (prompt() is blocked in some embedded browsers).
+const songName = $<HTMLInputElement>('songName');
+function setNaming(on: boolean) {
+  namingSong = on;
+  renderSetlist();
+  if (on) {
+    songName.value = '';
+    songName.focus();
+  } else $('saveSong').focus();
+}
+$('saveSong').addEventListener('click', () => setNaming(true));
+$('songCancel').addEventListener('click', () => setNaming(false));
+songName.addEventListener('keydown', (e) => e.key === 'Escape' && (e.preventDefault(), setNaming(false)));
+$('songForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = songName.value.trim().slice(0, SONG_NAME_MAX);
+  if (!name) return songName.focus();
+  if (prefs.songs.length < MAX_SONGS) {
+    prefs.songs.push({ ...songNow(), name });
+    prefs.song = prefs.songs.length - 1;
+    save();
+  }
+  setNaming(false);
+});
+$('setlistEdit').addEventListener('click', () => {
+  editingSetlist = !editingSetlist;
+  namingSong = false;
+  confirmDelete = -1;
+  renderSetlist();
+});
+
+// Sharing: as a link (fits a band chat) or as a file. Importing always adds to the list, never replaces it.
+const setlistUrl = () => `${location.origin}${location.pathname}#/setlist/${encodeSetlist(prefs.songs)}`;
+$('shareSetlist').addEventListener('click', async () => {
+  const url = setlistUrl();
+  if (navigator.share) return navigator.share({ title: 'ClickSync setlist', url }).catch(() => {});
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('Setlist link copied');
+  } catch {
+    showToast("Couldn't copy the link. Use Export instead.");
+  }
+});
+$('exportSetlist').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([setlistFile(prefs.songs)], { type: 'application/json' }));
+  a.download = 'clicksync-setlist.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+});
+const setlistFileInput = $<HTMLInputElement>('setlistFile');
+$('importSetlist').addEventListener('click', () => setlistFileInput.click());
+setlistFileInput.addEventListener('change', async () => {
+  const file = setlistFileInput.files?.[0];
+  setlistFileInput.value = '';
+  if (!file) return;
+  let songs: Song[] = [];
+  try {
+    songs = parseSetlistFile(await file.text());
+  } catch {}
+  addSongs(songs);
+});
+
+/** Opened from a shared setlist link: adds its songs and clears the link from the address bar. */
+function openSetlistLink() {
+  const data = location.hash.match(/^#\/setlist\/([\w-]+)$/)?.[1];
+  if (!data) return;
+  history.replaceState(null, '', location.pathname);
+  addSongs(decodeSetlist(data));
+}
 
 // ---------- mute ----------
 const muteBtn = $('mute');
@@ -1017,21 +1262,42 @@ muteBtn.addEventListener('click', () => {
   setMuted(!prefs.muted);
 });
 
+// Keyboard shortcuts (? lists them). Page Up / Page Down also come from Bluetooth page-turner pedals.
 document.addEventListener('keydown', (e) => {
-  if (locked) return;
-  if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target as HTMLElement).matches('input, textarea, dialog *')) {
-    setMuted(!prefs.muted);
+  if (locked || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).matches('input, textarea, select, dialog *')) return;
+  const key = e.key.toLowerCase();
+  if (key === 'm') setMuted(!prefs.muted);
+  if (key === 'f') setFocus(!prefs.focus);
+  if (key === '?') {
+    e.preventDefault();
+    keysDialog.showModal();
   }
-  if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target as HTMLElement).matches('input, textarea, dialog *')) {
-    setFocus(!prefs.focus);
-  }
-  if (role === 'listener' || (e.target as HTMLElement).matches('input, textarea, dialog *')) return;
+  if (role === 'listener') return;
   if (e.code === 'Space') {
     e.preventDefault();
     $('play').click();
   }
-  if (e.key === 'ArrowUp' || e.key === 'ArrowRight') setBpm(current().bpm + 1);
-  if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') setBpm(current().bpm - 1);
+  const step = e.shiftKey ? 5 : 1;
+  if (key === 'arrowup' || key === 'arrowright') {
+    e.preventDefault();
+    setBpm(current().bpm + step);
+  }
+  if (key === 'arrowdown' || key === 'arrowleft') {
+    e.preventDefault();
+    setBpm(current().bpm - step);
+  }
+  if (key === 't' && !e.repeat) tap(e.timeStamp);
+  // e.code, so digits work on every keyboard layout (on French ones they need Shift otherwise).
+  const digit = e.code.match(/^(?:Digit|Numpad)([1-9])$/)?.[1];
+  if (digit) loadSong(Number(digit) - 1);
+  if (key === 'pagedown' || key === 'n') {
+    e.preventDefault();
+    stepSong(1);
+  }
+  if (key === 'pageup' || key === 'p') {
+    e.preventDefault();
+    stepSong(-1);
+  }
 });
 
 // ---------- session controls ----------
@@ -1049,6 +1315,7 @@ $('share').addEventListener('click', async () => {
 
 const joinDialog = $<HTMLDialogElement>('joinDialog');
 const installDialog = $<HTMLDialogElement>('installDialog');
+const keysDialog = $<HTMLDialogElement>('keysDialog');
 function openJoin(roomCode: string) {
   if (role !== 'solo') return;
   $('joinCode').textContent = roomCode;
@@ -1073,6 +1340,7 @@ const routeCode = () => location.hash.match(/^#\/join\/([A-Z0-9]{5})$/i)?.[1].to
 window.addEventListener('hashchange', () => {
   const c = routeCode();
   if (c) openJoin(c);
+  openSetlistLink();
 });
 
 // ---------- settings ----------
@@ -1129,7 +1397,11 @@ $('openSettings').addEventListener('click', () => {
   renderSettings();
   settings.showModal();
 });
-for (const d of [settings, calibDialog, joinDialog, installDialog]) d.addEventListener('click', (e) => e.target === d && d.close());
+$('openKeys').addEventListener('click', () => {
+  settings.close(); // one popup at a time
+  keysDialog.showModal();
+});
+for (const d of [settings, calibDialog, joinDialog, installDialog, keysDialog]) d.addEventListener('click', (e) => e.target === d && d.close());
 
 // ---------- add to home screen ----------
 // Chrome, Edge and Samsung Internet (Android and desktop) hand the page a beforeinstallprompt event
@@ -1571,7 +1843,7 @@ document.addEventListener(
 );
 document.addEventListener('scroll', closeTip, true);
 addEventListener('resize', closeTip);
-for (const d of [settings, calibDialog, joinDialog, installDialog]) d.addEventListener('close', closeTip);
+for (const d of [settings, calibDialog, joinDialog, installDialog, keysDialog]) d.addEventListener('close', closeTip);
 
 /**
  * Host only: pressing and holding (touch or pen) or right-clicking (mouse) an element matching
@@ -1651,5 +1923,6 @@ render();
 const savedHost = sessionStorage.getItem('hostCode');
 if (savedHost) startHost(savedHost);
 else if (routeCode()) openJoin(routeCode()!);
+openSetlistLink();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js');

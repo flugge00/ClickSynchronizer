@@ -24,6 +24,7 @@ There is no test suite and no linter. `npm run build` (which typechecks) is the 
 |---|---|
 | [src/main.ts](src/main.ts) | App state, UI, session flow, settings (the largest file) |
 | [src/grid.ts](src/grid.ts) | Pure beat-grid math: next tick, change points, segments |
+| [src/setlist.ts](src/setlist.ts) | Setlist songs: validation, share-link encoding (`#/setlist/…`), export file format |
 | [src/metronome.ts](src/metronome.ts) | Web Audio lookahead scheduler, click synthesis, sample playback, watchdog and keep-alive |
 | [src/clock.ts](src/clock.ts) | NTP-style clock-offset estimation (ping/pong every 2 s, lowest-RTT median) |
 | [src/transport.ts](src/transport.ts) | PeerJS wrapper and Direct/Relay route detection. Swap this file to change transport. |
