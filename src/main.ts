@@ -509,6 +509,16 @@ function render() {
 let mediaSessionKey = '';
 function renderMediaSession() {
   if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+  // Audio released after a long idle: take our card off the lock screen too.
+  const asleep = metro.audioHealth === 'asleep';
+  try {
+    navigator.mediaSession.playbackState = asleep ? 'none' : 'playing';
+  } catch {}
+  if (asleep) {
+    if (mediaSessionKey !== 'asleep') navigator.mediaSession.metadata = null;
+    mediaSessionKey = 'asleep';
+    return;
+  }
   const s = current();
   const state = role === 'listener' ? (s.playing ? 'Listening' : 'Waiting for the host') : s.playing ? 'Playing' : 'Stopped';
   const artist = `${s.bpm} BPM · ${state}`;
@@ -531,7 +541,16 @@ function renderMediaSession() {
 }
 
 function renderAudioHealth() {
-  const blocked = metro.audioHealth === 'blocked';
+  const health = metro.audioHealth;
+  // Released after a long idle: only worth a prompt once the click is actually playing.
+  const asleep = health === 'asleep' && current().playing;
+  const blocked = health === 'blocked' || asleep;
+  const [title, hint, lock] = asleep
+    ? ['Sound is off', 'Tap here to turn it on.', 'Sound is off. Tap anywhere to turn it on.']
+    : ['Sound is paused by your phone', 'Tap here to turn it back on.', 'Sound is paused by your phone. Tap anywhere to turn it back on.'];
+  $('audioBanner').querySelector('strong')!.textContent = title;
+  $('audioBanner').querySelector('span')!.textContent = hint;
+  $('lockAudio').textContent = lock;
   $('audioBanner').hidden = !blocked;
   $('lockAudio').hidden = !blocked;
   $('focusAudio').hidden = !blocked;
@@ -662,7 +681,10 @@ metro.onTick = (t) => {
 };
 
 // ---------- audio health ----------
-metro.onHealth = () => renderAudioHealth();
+metro.onHealth = () => {
+  renderAudioHealth();
+  renderMediaSession();
+};
 $('audioBanner').addEventListener('click', () => metro.unlock());
 $('focusAudio').addEventListener('click', () => metro.unlock());
 // Any tap or key press counts as a user gesture, which is what the browser needs to restart audio.

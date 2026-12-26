@@ -13,8 +13,11 @@ export type SubSound = 'same' | 'shaker' | 'cabasa' | 'tambourine';
 export const SOUNDS: Sound[] = ['sharp', 'beep', 'wood', 'tick', 'cowbell', 'clave'];
 export const SUB_SOUNDS: SubSound[] = ['same', 'shaker', 'cabasa', 'tambourine'];
 
-/** 'blocked' = the phone has paused or broken our audio and a tap is needed to bring it back. */
-export type AudioHealth = 'ok' | 'blocked';
+/**
+ * 'blocked' = the phone has paused or broken our audio and a tap is needed to bring it back.
+ * 'asleep' = we released the audio ourselves after a long idle, so the phone drops its lock-screen player.
+ */
+export type AudioHealth = 'ok' | 'blocked' | 'asleep';
 
 /** One rendered hit: sound, pitch factor and level (0–1) after the limiter. */
 interface Hit {
@@ -132,6 +135,7 @@ function render(sound: Sound | SubSound, sr: number, pitch: number): Float32Arra
 const LOOKAHEAD_S = 0.12; // schedule audio this far ahead
 const HIDDEN_LOOKAHEAD_S = 1.5; // background pages only get timers about once a second
 const TIMER_MS = 25;
+const IDLE_RELEASE_MS = 30 * 60 * 1000; // nothing playing and no taps for this long: release the audio
 const MAX_PER_PASS = 256; // hard stop so a grid bug can never hang the page again
 const KEEP_ALIVE_LEVEL = 3e-4; // -70 dBFS at 15 Hz: inaudible, but the phone sees "playing audio"
 const KNEE = 0.85; // soft-clip threshold: below it the click is untouched
@@ -184,6 +188,7 @@ export class Metronome {
   private stalled = false;
   private badSince = 0;
   private lastRebuild = 0;
+  private lastBusy = performance.now();
   private autoRebuilds = 0;
 
   constructor(private hostNow: () => number) {
@@ -204,6 +209,7 @@ export class Metronome {
 
   /** Must run inside a user gesture. Creates the audio, or rebuilds it if the phone broke it. */
   unlock() {
+    this.lastBusy = performance.now();
     const nav = navigator as Navigator & { audioSession?: { type: string } };
     try {
       if (nav.audioSession) nav.audioSession.type = 'playback'; // iOS: play even with silent switch on
@@ -217,6 +223,7 @@ export class Metronome {
 
   /** Called on any tap: fixes audio if it is broken, otherwise does nothing. */
   heal() {
+    this.lastBusy = performance.now();
     if (this.ctx ? this.health !== 'ok' || this.ctx.state !== 'running' : this.active) this.unlock();
   }
 
@@ -325,6 +332,7 @@ export class Metronome {
       return;
     }
     this.ctx = ctx;
+    if (this.health === 'asleep') this.setHealth('ok');
     this.out = ctx.createGain();
     this.out.gain.value = this.silenced ? 0 : 1;
     this.out.connect(ctx.destination);
@@ -413,8 +421,32 @@ export class Metronome {
   private tick() {
     const ctx = this.ctx;
     if (!ctx) return;
+    const now = performance.now();
+    // Segments keep the history, so the newest one says whether the click is (about to be) playing.
+    if (this.segments[this.segments.length - 1]?.playing) this.lastBusy = now;
+    else if (now - this.lastBusy > IDLE_RELEASE_MS) return this.release();
     this.watch();
     if (ctx.state === 'running') this.schedule();
+  }
+
+  /**
+   * Closes the audio after a long idle. The keep-alive tone is what makes iOS show (and keep) its
+   * lock-screen "Now Playing" card; with no audio running the card goes away. Any tap, or the host
+   * pressing play, brings the audio back (see heal/unlock).
+   */
+  private release() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.ctx = this.out = this.keepAlive = undefined;
+    ctx.onstatechange = null; // closing must not look like a failure to the watchdog
+    ctx.close().catch(() => {});
+    this.scheduled = [];
+    this.last = {};
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession) nav.audioSession.type = 'auto';
+    } catch {}
+    this.setHealth('asleep');
   }
 
   private schedule() {
