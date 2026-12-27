@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import './style.css';
+import './score.css';
 import { Clock } from './clock';
 import { changePoint, cleanAccents, nextTick, segmentAt, withSegment, type Accent, type Segment, type Settings, type Tick } from './grid';
 import { Metronome, SOUNDS, SUB_SOUNDS, type Sound, type SubSound } from './metronome';
@@ -73,6 +74,8 @@ const prefs = {
   muted: false,
   name: '',
   theme: 'system' as 'system' | 'light' | 'dark',
+  /** Visual style: the original look, or "score" (paper, ink and notation). */
+  look: 'classic' as 'classic' | 'score',
   /** Focus view: big visual beat for playing, instead of the controls. */
   focus: false,
   focusStyle: 'pendulum' as FocusStyle,
@@ -94,6 +97,7 @@ prefs.accents = cleanAccents(prefs.accents) ?? [2, 1, 1, 1];
 prefs.hostChanges = prefs.hostChanges !== false;
 prefs.focus = prefs.focus === true;
 if (prefs.focusStyle !== 'pattern') prefs.focusStyle = 'pendulum';
+if (prefs.look !== 'score') prefs.look = 'classic';
 prefs.songs = cleanSongs(prefs.songs);
 prefs.song = Number.isInteger(prefs.song) && prefs.songs[prefs.song] ? prefs.song : -1;
 // Profiles from before the "calibrated" flag: a non-zero offset means someone set it.
@@ -108,6 +112,8 @@ function applyTheme() {
   const root = document.documentElement;
   if (prefs.theme === 'system') delete root.dataset.theme;
   else root.dataset.theme = prefs.theme;
+  if (prefs.look === 'score') root.dataset.look = 'score';
+  else delete root.dataset.look;
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
 }
@@ -461,6 +467,7 @@ function render() {
       }),
     );
   }
+  beatsEl.dataset.meter = String(s.beatsPerBar);
   const accents = myAccents(s.beatsPerBar);
   [...beatsEl.children].forEach((b, i) => {
     const el = b as HTMLElement;
@@ -1414,6 +1421,9 @@ function renderSettings() {
   document.querySelectorAll<HTMLElement>('#theme [data-theme]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.theme === prefs.theme));
   });
+  document.querySelectorAll<HTMLElement>('#look [data-look]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.look === prefs.look));
+  });
 }
 
 /** The calibration popup: headphone profile, tap test and fine-tune slider. */
@@ -1576,6 +1586,15 @@ subLevel.addEventListener('input', () => {
 document.querySelectorAll<HTMLElement>('#theme [data-theme]').forEach((b) =>
   b.addEventListener('click', () => {
     prefs.theme = b.dataset.theme as typeof prefs.theme;
+    save();
+    applyTheme();
+    renderSettings();
+  }),
+);
+
+document.querySelectorAll<HTMLElement>('#look [data-look]').forEach((b) =>
+  b.addEventListener('click', () => {
+    prefs.look = b.dataset.look as typeof prefs.look;
     save();
     applyTheme();
     renderSettings();

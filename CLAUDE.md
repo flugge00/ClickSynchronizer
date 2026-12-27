@@ -29,7 +29,8 @@ There is no test suite and no linter. `npm run build` (which typechecks) is the 
 | [src/clock.ts](src/clock.ts) | NTP-style clock-offset estimation (ping/pong every 2 s, lowest-RTT median) |
 | [src/transport.ts](src/transport.ts) | PeerJS wrapper and Direct/Relay route detection. Swap this file to change transport. |
 | [src/ice.ts](src/ice.ts) | Fetches TURN credentials from the Worker, falls back to STUN |
-| [src/style.css](src/style.css) | All styling |
+| [src/style.css](src/style.css) | All styling for the Classic style |
+| [src/score.css](src/score.css) | The Score style (Settings → Style), scoped to `html[data-look="score"]`. Bundles Archivo from `src/assets/fonts/` |
 | [src/sounds/](src/sounds/) | VCSL samples (CC0), inlined into the bundle |
 | [worker/turn-worker.js](worker/turn-worker.js) | Cloudflare Worker that issues short-lived TURN credentials |
 | [index.html](index.html) | Single page shell |

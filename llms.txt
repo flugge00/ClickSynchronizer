@@ -24,6 +24,7 @@ This list is curated for AI consumption. ClickSync is a single-page web app, so 
 - **Visual click:** Optional screen flash on every beat, plus a lock button that keeps the screen on while the phone is in a pocket.
 - **Install as an app:** Add to the home screen on iPhone or Android to run full screen like a native app.
 - **Themes:** Light, dark or system.
+- **Styles:** Classic, or Score, which looks like sheet music: paper and ink, the tempo written as ♩ = 120, and the beats drawn as one bar of notation with accent marks and rests.
 
 ## How to use it
 

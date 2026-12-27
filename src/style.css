@@ -438,6 +438,16 @@ input[type='range'] {
   font-size: 1.05rem;
 }
 
+/* Subdivision notes are drawings in one shared frame, so their noteheads line up. */
+.seg .note {
+  display: block;
+  width: 2em;
+  height: 1.6em;
+  margin: 0 auto;
+  /* Lifted a little: the frame keeps empty space at the top for the triplet's 3. */
+  transform: translateY(-12%);
+}
+
 /* Six sounds as one control on two rows of three. */
 #sound {
   display: grid;

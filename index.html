@@ -12,8 +12,9 @@
     <script>
       // Apply the saved theme before first paint to avoid a flash of the wrong one.
       try {
-        var t = JSON.parse(localStorage.getItem('clicksync') || '{}').theme;
-        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+        var p = JSON.parse(localStorage.getItem('clicksync') || '{}');
+        if (p.theme === 'light' || p.theme === 'dark') document.documentElement.dataset.theme = p.theme;
+        if (p.look === 'score') document.documentElement.dataset.look = 'score';
       } catch (e) {}
     </script>
   </head>
@@ -114,10 +115,11 @@
           <div class="field">
             <span class="label">Subdivision</span>
             <div id="subdivision" class="seg">
-              <button data-sub="1" aria-label="Quarter notes">♩</button>
-              <button data-sub="2" aria-label="Eighth notes">♫</button>
-              <button data-sub="3" aria-label="Triplets">3</button>
-              <button data-sub="4" aria-label="Sixteenth notes">♬</button>
+              <!-- Drawn notes share one frame: noteheads on the same line, room above for the triplet's 3. -->
+              <button data-sub="1" aria-label="Quarter notes"><svg class="note" viewBox="0 0 40 32" aria-hidden="true" fill="currentColor"><path d="M21.8 11.2h1.6v16.1h-1.6z"/><ellipse cx="19.5" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 19.5 27.3)"/></svg></button>
+              <button data-sub="2" aria-label="Eighth notes"><svg class="note" viewBox="0 0 40 32" aria-hidden="true" fill="currentColor"><path d="M17.05 11.2h11.1V14h-11.1zM17.05 12h1.6v15.3h-1.6zM26.55 12h1.6v15.3h-1.6z"/><ellipse cx="14.75" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 14.75 27.3)"/><ellipse cx="24.25" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 24.25 27.3)"/></svg></button>
+              <button data-sub="3" aria-label="Triplets"><svg class="note" viewBox="0 0 40 32" aria-hidden="true" fill="currentColor"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M20.05 1.4h4.6l-2.4 3c1.7 0 2.7.9 2.7 2.2 0 1.4-1.2 2.3-2.8 2.3-1 0-1.8-.3-2.4-.9"/><path d="M12.3 11.2h20.6V14H12.3zM12.3 12h1.6v15.3h-1.6zM21.8 12h1.6v15.3h-1.6zM31.3 12h1.6v15.3h-1.6z"/><ellipse cx="10" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 10 27.3)"/><ellipse cx="19.5" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 19.5 27.3)"/><ellipse cx="29" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 29 27.3)"/></svg></button>
+              <button data-sub="4" aria-label="Sixteenth notes"><svg class="note" viewBox="0 0 40 32" aria-hidden="true" fill="currentColor"><path d="M7.55 11.2h30.1V14H7.55zM7.55 15.6h30.1v2.8H7.55zM7.55 12h1.6v15.3h-1.6zM17.05 12h1.6v15.3h-1.6zM26.55 12h1.6v15.3h-1.6zM36.05 12h1.6v15.3h-1.6z"/><ellipse cx="5.25" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 5.25 27.3)"/><ellipse cx="14.75" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 14.75 27.3)"/><ellipse cx="24.25" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 24.25 27.3)"/><ellipse cx="33.75" cy="27.3" rx="3.8" ry="2.8" transform="rotate(-22 33.75 27.3)"/></svg></button>
             </div>
           </div>
         </div>
@@ -327,6 +329,14 @@
             <input id="hostChangesToggle" type="checkbox" />
             Enable host setting overrides
           </label>
+        </div>
+
+        <div class="field">
+          <span class="label">Style</span>
+          <div id="look" class="seg">
+            <button type="button" data-look="classic">Classic</button>
+            <button type="button" data-look="score">Score</button>
+          </div>
         </div>
 
         <div class="field">

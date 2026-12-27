@@ -1,0 +1,1001 @@
+/*
+ * "Score" style: paper, ink and music notation. Chosen in Settings → Style.
+ * Everything here is scoped to html[data-look='score'], so the classic style in style.css is untouched.
+ * The beat row is drawn as one bar of notation: a staff, a note per beat, an accent mark (>) on
+ * accented beats and a rest on muted ones. All of it is CSS on the same buttons the classic style uses.
+ */
+
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url('./assets/fonts/archivo-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Archivo';
+  font-style: italic;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url('./assets/fonts/archivo-latin-italic.woff2') format('woff2');
+}
+
+/* ---------- tokens: paper (light) and ink (dark) ---------- */
+
+:root[data-look='score'] {
+  --bg: #f3efe6;
+  --surface: #f3efe6;
+  --surface-2: #e6e0d2;
+  --line: #b9b2a2;
+  --text: #161513;
+  --muted: #5a564e;
+  --accent: #c4321e;
+  --on-accent: #ffffff;
+  /* Red on an inverted (ink) background, such as the playing song in the setlist. */
+  --accent-inv: #ff6b4f;
+  --good: #1b6e38;
+  --ok: #8a5d00;
+  --bad: #b0261a;
+  --radius: 0;
+  --condensed: 62%;
+  --semi: 75%;
+  color-scheme: light;
+}
+
+:root[data-look='score'][data-theme='dark'] {
+  --bg: #151412;
+  --surface: #151412;
+  --surface-2: #26241f;
+  --line: #4a463e;
+  --text: #eee8dc;
+  --muted: #a7a194;
+  --accent: #ff6b4f;
+  --on-accent: #1a0905;
+  --accent-inv: #b3301b;
+  --good: #5fcf8a;
+  --ok: #e8b84a;
+  --bad: #ff7a66;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-look='score']:not([data-theme='light']) {
+    --bg: #151412;
+    --surface: #151412;
+    --surface-2: #26241f;
+    --line: #4a463e;
+    --text: #eee8dc;
+    --muted: #a7a194;
+    --accent: #ff6b4f;
+    --on-accent: #1a0905;
+    --accent-inv: #b3301b;
+    --good: #5fcf8a;
+    --ok: #e8b84a;
+    --bad: #ff7a66;
+    color-scheme: dark;
+  }
+}
+
+/* ---------- base ---------- */
+
+[data-look='score'] body {
+  font-family: 'Archivo', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-stretch: 100%;
+}
+
+/* Square corners everywhere; the few round things (noteheads, status dots) opt back in below. */
+[data-look='score'] *,
+[data-look='score'] *::before,
+[data-look='score'] *::after,
+[data-look='score'] .seg button,
+[data-look='score'] .btn.small-btn,
+[data-look='score'] .btn.song-update,
+[data-look='score'] .song-icon.confirm,
+[data-look='score'] .dialog-head .icon-btn,
+[data-look='score'] .join input,
+[data-look='score'] .field input:not([type]),
+[data-look='score'] .profile select {
+  border-radius: 0;
+}
+
+[data-look='score'] :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[data-look='score'] h2 {
+  font-size: 1.65rem;
+  font-weight: 800;
+  font-stretch: var(--semi);
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+
+[data-look='score'] h3 {
+  font-size: 1.2rem;
+  font-weight: 800;
+  font-stretch: var(--semi);
+}
+
+/* Labels read like the directions written in a score: small italic, not shouted in capitals. */
+[data-look='score'] .label {
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-style: italic;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+[data-look='score'] output {
+  font-style: normal;
+  font-weight: 700;
+}
+
+/* Range sliders: a ruled line with a rectangular thumb. */
+[data-look='score'] input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 44px;
+  background: transparent;
+  cursor: pointer;
+}
+
+[data-look='score'] input[type='range']::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--text);
+}
+
+[data-look='score'] input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 30px;
+  margin-top: -14px;
+  border: 0;
+  background: var(--text);
+}
+
+[data-look='score'] input[type='range']::-moz-range-track {
+  height: 2px;
+  background: var(--text);
+}
+
+[data-look='score'] input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 30px;
+  border: 0;
+  border-radius: 0;
+  background: var(--text);
+}
+
+[data-look='score'] input[type='range']:focus-visible {
+  outline-offset: 0;
+}
+
+/* ---------- header ---------- */
+
+[data-look='score'] .brand {
+  gap: 10px;
+  font-size: 1.55rem;
+  font-weight: 800;
+  font-stretch: var(--semi);
+  letter-spacing: -0.01em;
+}
+
+/* The orange app icon is replaced by an ink drawing of the same metronome. */
+[data-look='score'] .brand img {
+  display: none;
+}
+
+[data-look='score'] .brand::before {
+  content: '';
+  flex: none;
+  width: 26px;
+  height: 26px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M24 8h16l11 48H13z' fill='none' stroke='%23000' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M32 46 43 15' stroke='%23000' stroke-width='5' stroke-linecap='square'/%3E%3Cpath d='M17 46h30' stroke='%23000' stroke-width='4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M24 8h16l11 48H13z' fill='none' stroke='%23000' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M32 46 43 15' stroke='%23000' stroke-width='5' stroke-linecap='square'/%3E%3Cpath d='M17 46h30' stroke='%23000' stroke-width='4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+[data-look='score'] .icon-btn {
+  background: none;
+}
+
+[data-look='score'] #mute[aria-pressed='true'],
+[data-look='score'] #focusToggle[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+[data-look='score'] #calibrate.needs::after {
+  top: 7px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  background: var(--accent);
+}
+
+[data-look='score'] .status {
+  background: none;
+  border: 2px solid var(--text);
+  padding: 4px 10px;
+}
+
+[data-look='score'] .status::before,
+[data-look='score'] .dot {
+  border-radius: 50%;
+}
+
+/* ---------- layout: ruled columns instead of cards ---------- */
+
+[data-look='score'] .layout {
+  column-gap: 44px;
+  row-gap: 6px;
+}
+
+[data-look='score'] .card {
+  background: none;
+  padding: 18px 0 24px;
+  border-top: 2px solid var(--text);
+}
+
+@media (min-width: 860px) {
+  [data-look='score'] .layout {
+    padding-top: 4px;
+  }
+}
+
+/* ---------- buttons ---------- */
+
+[data-look='score'] .btn {
+  background: none;
+  border: 2px solid var(--text);
+  font-size: 1.1rem;
+  font-weight: 750;
+  font-stretch: var(--semi);
+}
+
+[data-look='score'] .btn.primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+/* Ghost buttons become plain underlined words: they are the "not now" choices. */
+[data-look='score'] .btn.ghost {
+  border-color: transparent;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+[data-look='score'] .btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+[data-look='score'] .btn:disabled {
+  opacity: 0.4;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-look='score'] .btn:not(.primary):not(:disabled):hover,
+  [data-look='score'] .icon-btn:hover,
+  [data-look='score'] .round:hover,
+  [data-look='score'] .stepper button:hover,
+  [data-look='score'] .seg button:not([aria-pressed='true']):hover,
+  [data-look='score'] .song-load:hover {
+    background: var(--surface-2);
+  }
+
+  [data-look='score'] .btn.primary:not(:disabled):hover {
+    background: color-mix(in srgb, var(--text) 85%, var(--bg));
+  }
+
+  [data-look='score'] .btn,
+  [data-look='score'] .icon-btn,
+  [data-look='score'] .round,
+  [data-look='score'] .seg button,
+  [data-look='score'] .song-load {
+    transition: background 0.15s;
+  }
+}
+
+/* ---------- metronome ---------- */
+
+[data-look='score'] .metro {
+  gap: 22px;
+}
+
+/* No tinted frame around a listener's metronome: the banner already says the host is in charge. */
+[data-look='score'] .metro.readonly {
+  box-shadow: none;
+}
+
+/* The beat row as one bar of notation. Staff lines sit at 32–72px, the middle line at 52px. */
+[data-look='score'] .beats {
+  --staff: var(--text);
+  gap: 0;
+  position: relative;
+  justify-content: space-around;
+  height: 90px;
+  padding: 0 10px 0 42px;
+  background:
+    linear-gradient(var(--staff), var(--staff)) left 0 top 32px / 2px 41px no-repeat,
+    linear-gradient(var(--staff), var(--staff)) right 6px top 32px / 2px 41px no-repeat,
+    linear-gradient(var(--staff), var(--staff)) right 0 top 32px / 4px 41px no-repeat,
+    repeating-linear-gradient(to bottom, var(--staff) 0 1px, transparent 1px 10px) left 0 top 32px / 100% 41px no-repeat;
+}
+
+/* Time signature at the head of the staff: beats per bar over 4, since the tempo counts quarter notes. */
+[data-look='score'] .beats::before {
+  content: attr(data-meter) '\A' '4';
+  content: attr(data-meter) '\A' '4' / '';
+  position: absolute;
+  left: 8px;
+  top: 31px;
+  width: 28px;
+  white-space: pre;
+  text-align: center;
+  font-size: 25px;
+  font-weight: 900;
+  font-stretch: var(--condensed);
+  line-height: 21px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums;
+  color: var(--text);
+  pointer-events: none;
+}
+
+[data-look='score'] .beat {
+  position: relative;
+  flex: 1 1 0;
+  max-width: 76px;
+  height: 90px;
+  aspect-ratio: auto;
+  border: 0;
+  color: var(--text);
+  /* The stem, rising from the right side of the notehead. */
+  background: linear-gradient(currentColor, currentColor) calc(50% + 9px) 18px / 2px 34px no-repeat;
+  transform: none;
+  transition: color 0.06s;
+}
+
+/* Notehead on the middle line. */
+[data-look='score'] .beat::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 52px;
+  width: 21px;
+  height: 15px;
+  margin: -7.5px 0 0 -10.5px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: rotate(-22deg);
+}
+
+/* Accent mark (>) above accented beats. */
+[data-look='score'] .beat[data-accent='2']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 20px;
+  height: 12px;
+  margin-left: -6px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 12'%3E%3Cpath d='M1 1.5 18 6 1 10.5' fill='none' stroke='%23000' stroke-width='2.6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 12'%3E%3Cpath d='M1 1.5 18 6 1 10.5' fill='none' stroke='%23000' stroke-width='2.6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Muted beats are rests: no notehead or stem, a quarter rest instead. */
+[data-look='score'] .beat[data-accent='0'] {
+  background: none;
+  border: 0;
+}
+
+[data-look='score'] .beat[data-accent='0']::before {
+  top: 52px;
+  width: 13px;
+  height: 32px;
+  margin: -16px 0 0 -6.5px;
+  border-radius: 0;
+  transform: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 32'%3E%3Cpath d='M3 0l7 8.5C7.2 11 6.6 13 6.8 14.6c.2 1.8 1.4 3.4 4.2 6-3.6-1-6-.4-6.6 1.5-.5 1.6.4 3.8 2.6 6.4C3.6 27 1.4 24.6 1.6 22c.2-2.6 2.6-3.8 5.4-3.4L1 11.4C3.6 9.4 4.4 7.6 4.3 5.8 4.2 4 3.6 2.2 3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 32'%3E%3Cpath d='M3 0l7 8.5C7.2 11 6.6 13 6.8 14.6c.2 1.8 1.4 3.4 4.2 6-3.6-1-6-.4-6.6 1.5-.5 1.6.4 3.8 2.6 6.4C3.6 27 1.4 24.6 1.6 22c.2-2.6 2.6-3.8 5.4-3.4L1 11.4C3.6 9.4 4.4 7.6 4.3 5.8 4.2 4 3.6 2.2 3 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* The beat being played turns red and gets a bar under it, so it never relies on colour alone. */
+[data-look='score'] .beat.now,
+[data-look='score'] .beat.now[data-accent='2'] {
+  color: var(--accent);
+  background: linear-gradient(currentColor, currentColor) calc(50% + 9px) 18px / 2px 34px no-repeat,
+    linear-gradient(currentColor, currentColor) center top 80px / 28px 4px no-repeat;
+  transform: none;
+}
+
+[data-look='score'] .beat.now[data-accent='0'] {
+  background: linear-gradient(currentColor, currentColor) center top 80px / 28px 4px no-repeat;
+}
+
+/* Long bars (9–12 beats) get smaller noteheads so they don't touch on a phone. */
+[data-look='score'] .beats:has(.beat:nth-child(9)) .beat:not([data-accent='0'])::before {
+  width: 17px;
+  height: 12px;
+  margin: -6px 0 0 -8.5px;
+}
+
+[data-look='score'] .beats:has(.beat:nth-child(9)) .beat {
+  background-position-x: calc(50% + 7px);
+}
+
+[data-look='score'] .beats:has(.beat:nth-child(9)) .beat.now:not([data-accent='0']) {
+  background-position-x: calc(50% + 7px), center;
+}
+
+[data-look='score'] .beats:has(.beat:nth-child(9)) .beat.now[data-accent='0'] {
+  background-position-x: center;
+}
+
+/* Tempo written the way a score writes it: ♩ = 120, with − and + as one split key below. */
+[data-look='score'] .tempo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas:
+    'bpm bpm'
+    'slower faster';
+  row-gap: 16px;
+}
+
+[data-look='score'] .tempo .bpm {
+  grid-area: bpm;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 0;
+  font-size: clamp(7.25rem, 38vw, 10.5rem);
+  line-height: 0.78;
+}
+
+[data-look='score'] .tempo .bpm::before {
+  content: '';
+  flex: none;
+  width: 0.3em;
+  height: 0.64em;
+  margin: 0 0.02em 0.01em 0;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 96'%3E%3Cellipse cx='16' cy='80' rx='14' ry='10' transform='rotate(-22 16 80)'/%3E%3Cpath d='M26.5 77V3h4v74z'/%3E%3C/svg%3E") center bottom / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 96'%3E%3Cellipse cx='16' cy='80' rx='14' ry='10' transform='rotate(-22 16 80)'/%3E%3Cpath d='M26.5 77V3h4v74z'/%3E%3C/svg%3E") center bottom / contain no-repeat;
+}
+
+[data-look='score'] .tempo .bpm span {
+  font-size: 1em;
+  font-weight: 900;
+  font-stretch: var(--condensed);
+  letter-spacing: -0.02em;
+  line-height: 0.78;
+}
+
+[data-look='score'] .tempo .bpm span::before {
+  content: '=';
+  content: '=' / '';
+  display: inline-block;
+  margin: 0 0.12em 0 0.06em;
+  font-size: 0.38em;
+  font-weight: 300;
+  vertical-align: 0.42em;
+}
+
+/* "BPM" is said by the note and the equals sign; keep it for screen readers only. */
+[data-look='score'] .tempo .bpm small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: inset(50%);
+}
+
+[data-look='score'] .tempo .round {
+  width: auto;
+  height: 58px;
+  border: 2px solid var(--text);
+  background: none;
+  font-size: 1.8rem;
+  font-weight: 400;
+}
+
+[data-look='score'] .tempo .round[data-bpm='-1'] {
+  grid-area: slower;
+}
+
+[data-look='score'] .tempo .round[data-bpm='1'] {
+  grid-area: faster;
+  border-left: 0;
+}
+
+[data-look='score'] .readonly .tempo .round {
+  display: none;
+}
+
+[data-look='score'] .readonly .tempo {
+  row-gap: 0;
+}
+
+[data-look='score'] .controls {
+  gap: 14px;
+}
+
+[data-look='score'] .stepper {
+  height: 52px;
+  background: none;
+  border: 2px solid var(--text);
+}
+
+[data-look='score'] .stepper button {
+  width: 46px;
+  font-size: 1.5rem;
+}
+
+[data-look='score'] .stepper span {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+  border-inline: 2px solid var(--text);
+  font-size: 1.9rem;
+  font-weight: 900;
+  font-stretch: var(--condensed);
+}
+
+/* Segmented controls: an ink box split by ink rules, the chosen cell filled with ink. */
+[data-look='score'] .seg {
+  height: 52px;
+  padding: 0;
+  background: none;
+  border: 2px solid var(--text);
+}
+
+[data-look='score'] .seg button {
+  color: var(--text);
+  font-weight: 700;
+  font-stretch: var(--semi);
+  font-size: 1.05rem;
+}
+
+[data-look='score'] .seg button + button {
+  border-left: 2px solid var(--text);
+}
+
+[data-look='score'] .seg button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: none;
+}
+
+/* Six sounds on two rows: ink shows through the 2px gaps as the rules. */
+[data-look='score'] #sound {
+  gap: 2px;
+  background: var(--text);
+}
+
+[data-look='score'] #sound button {
+  min-height: 44px;
+  border-left: 0;
+  background: var(--bg);
+}
+
+[data-look='score'] #sound button[aria-pressed='true'] {
+  background: var(--text);
+}
+
+/* Subdivision: the shared note drawings from index.html, a little larger on the paper. */
+[data-look='score'] #subdivision button {
+  display: grid;
+  place-items: center;
+}
+
+[data-look='score'] #subdivision .note {
+  width: 40px;
+  height: 32px;
+}
+
+[data-look='score'] .actions {
+  gap: 10px;
+}
+
+[data-look='score'] .actions .btn {
+  min-height: 70px;
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+[data-look='score'] #play.playing,
+[data-look='score'] #focusPlay.playing {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Listening */
+[data-look='score'] .listen-banner {
+  background: none;
+  border: 2px solid var(--text);
+  border-radius: 0;
+}
+
+[data-look='score'] .listen-icon {
+  display: none;
+}
+
+[data-look='score'] .listen-state {
+  border: 2px dashed var(--text);
+  color: var(--text);
+  font-stretch: var(--semi);
+  font-size: 1.2rem;
+}
+
+/* ---------- alerts ---------- */
+
+[data-look='score'] .alert {
+  border: 2px solid var(--bad);
+  background: none;
+}
+
+[data-look='score'] .alert strong {
+  color: var(--bad);
+  font-stretch: var(--semi);
+  font-size: 1.1rem;
+}
+
+[data-look='score'] .alert span {
+  color: var(--text);
+}
+
+[data-look='score'] .alert.warn {
+  border: 2px dashed var(--text);
+  background: none;
+}
+
+[data-look='score'] .alert.warn strong {
+  color: var(--text);
+}
+
+[data-look='score'] .alert-actions .btn {
+  min-height: 44px;
+}
+
+/* ---------- setlist: like a printed setlist taped to the floor ---------- */
+
+[data-look='score'] .song {
+  gap: 0;
+  border-top: 1px solid var(--text);
+}
+
+[data-look='score'] .song:last-child {
+  border-bottom: 1px solid var(--text);
+}
+
+[data-look='score'] .song-load {
+  min-height: 64px;
+  gap: 12px;
+  padding: 6px 10px 6px 6px;
+}
+
+[data-look='score'] .song-num {
+  width: 1.15em;
+  color: var(--text);
+  font-size: 2.3rem;
+  font-weight: 900;
+  font-stretch: var(--condensed);
+  line-height: 1;
+}
+
+[data-look='score'] .song-name {
+  font-size: 1.3rem;
+  font-weight: 800;
+  font-stretch: var(--semi);
+}
+
+[data-look='score'] .song-dots i {
+  background: currentColor;
+  opacity: 0.55;
+}
+
+[data-look='score'] .song-dots i,
+[data-look='score'] .song-dots i.a2 {
+  border-radius: 50%;
+}
+
+[data-look='score'] .song-dots i.a2 {
+  background: var(--accent);
+  opacity: 1;
+}
+
+[data-look='score'] .song-dots i.a0 {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+
+[data-look='score'] .song-bpm {
+  font-size: 1.85rem;
+  font-weight: 900;
+  font-stretch: var(--condensed);
+}
+
+[data-look='score'] .song.active {
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: none;
+}
+
+[data-look='score'] .song.active .song-load {
+  padding-left: 10px;
+}
+
+[data-look='score'] .song.active .song-num {
+  color: var(--accent-inv);
+}
+
+[data-look='score'] .song.active .song-bpm {
+  color: inherit;
+}
+
+[data-look='score'] .song.active .song-dots i.a2 {
+  background: var(--accent-inv);
+}
+
+/* On a phone the playing song's row also holds Save: give its name the room the dots took. */
+@media (max-width: 520px) {
+  [data-look='score'] .song:has(.song-update) .song-dots {
+    display: none;
+  }
+}
+
+[data-look='score'] .btn.song-update {
+  margin-right: 8px;
+  min-height: 40px;
+  border: 0;
+  background: var(--accent-inv);
+  color: var(--text);
+}
+
+[data-look='score'] .song-rename,
+[data-look='score'] .song-form input {
+  border: 2px solid var(--text);
+  background: none;
+}
+
+[data-look='score'] .song-icon {
+  margin-left: 6px;
+  border: 2px solid var(--text);
+  background: none;
+}
+
+[data-look='score'] .song-icon.confirm {
+  border-color: var(--bad);
+  background: var(--bad);
+  color: var(--bg);
+}
+
+[data-look='score'] #saveSong {
+  border-style: dashed;
+}
+
+/* ---------- session ---------- */
+
+[data-look='score'] .code {
+  font-size: 3.2rem;
+  font-weight: 900;
+  font-stretch: var(--condensed);
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+
+[data-look='score'] .qr {
+  border: 2px solid var(--text);
+}
+
+[data-look='score'] .join input,
+[data-look='score'] .field input:not([type]),
+[data-look='score'] .profile select {
+  border: 2px solid var(--text);
+  background-color: transparent;
+}
+
+[data-look='score'] .join input {
+  font-weight: 800;
+}
+
+[data-look='score'] .players li {
+  border-top-color: var(--line);
+}
+
+[data-look='score'] .path,
+[data-look='score'] .badge {
+  border-width: 1.5px;
+}
+
+[data-look='score'] .calib-summary {
+  border: 2px solid var(--text);
+  background: none;
+}
+
+/* ---------- calibration ---------- */
+
+[data-look='score'] .tap-pad {
+  border: 2px solid var(--text);
+  background: none;
+  font-stretch: var(--semi);
+  font-size: 1.4rem;
+}
+
+[data-look='score'] .tap-pad:active {
+  background: var(--text);
+  color: var(--bg);
+}
+
+[data-look='score'] .tap-pad:active span {
+  color: inherit;
+}
+
+[data-look='score'] .calib-run progress,
+[data-look='score'] .check input {
+  accent-color: var(--text);
+}
+
+[data-look='score'] .calib-muted {
+  border: 2px dashed var(--text);
+}
+
+[data-look='score'] kbd {
+  border: 1.5px solid var(--text);
+  border-bottom-width: 3px;
+  background: none;
+}
+
+/* ---------- popups ---------- */
+
+[data-look='score'] dialog {
+  background: var(--bg);
+  border-top: 3px solid var(--text);
+}
+
+@media (min-width: 600px) {
+  [data-look='score'] dialog {
+    border: 2px solid var(--text);
+  }
+}
+
+[data-look='score'] dialog::backdrop {
+  background: rgb(22 21 19 / 0.5);
+}
+
+[data-look='score'] .dialog-head {
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--text);
+}
+
+[data-look='score'] .dialog-head .icon-btn {
+  background: none;
+  font-size: 1.2rem;
+}
+
+[data-look='score'] .push-tip {
+  border: 2px solid var(--text);
+  background: var(--bg);
+  box-shadow: none;
+}
+
+[data-look='score'] .push-tip::after {
+  border-color: var(--text);
+  border-width: 2px;
+  background: var(--bg);
+}
+
+[data-look='score'] .toast {
+  font-stretch: var(--semi);
+  font-size: 1.05rem;
+}
+
+/* ---------- focus view ---------- */
+
+[data-look='score'] .fbeat-dot {
+  background: none;
+  border-color: var(--text);
+  border-width: calc(var(--d) * 0.035 + 1px);
+  color: var(--text);
+}
+
+[data-look='score'] .fbeat[data-accent='2'] .fbeat-dot {
+  border-color: var(--accent);
+  border-width: calc(var(--d) * 0.045 + 1px);
+  background: none;
+}
+
+[data-look='score'] .fbeat[data-accent='0'] .fbeat-dot {
+  border-color: var(--line);
+}
+
+[data-look='score'] .fbeat.now .fbeat-dot {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+[data-look='score'] .fbeat.now[data-accent='2'] .fbeat-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+[data-look='score'] .fbeat.now[data-accent='0'] .fbeat-dot {
+  background: none;
+  border-color: var(--text);
+  color: var(--text);
+}
+
+[data-look='score'] .fbeat-num {
+  font-size: calc(var(--d) * 0.5);
+  font-weight: 900;
+  font-stretch: var(--condensed);
+}
+
+[data-look='score'] .fbeat-subs i {
+  border-radius: 50%;
+}
+
+[data-look='score'] .pend-track,
+[data-look='score'] .pend-center {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+[data-look='score'] .pend-rod line {
+  stroke-width: 5;
+  stroke-linecap: butt;
+}
+
+[data-look='score'] .pend-weight {
+  rx: 0;
+}
+
+[data-look='score'] .focus-bpm {
+  font-size: 2rem;
+  font-weight: 900;
+  font-stretch: var(--condensed);
+}
+
+[data-look='score'] .focus-bpm small {
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-style: italic;
+  font-stretch: 100%;
+}
+
+[data-look='score'] .focus-tempo .round {
+  border: 2px solid var(--text);
+  background: none;
+}
+
+[data-look='score'] #focusPlay {
+  font-size: 1.3rem;
+}
+
+/* ---------- pocket lock (stays black for OLED, only the type changes) ---------- */
+
+[data-look='score'] .lock-beat {
+  font-size: clamp(8rem, 52vw, 15rem);
+  font-weight: 900;
+  font-stretch: var(--condensed);
+}
+
+[data-look='score'] .lock-bpm {
+  font-stretch: var(--semi);
+}
+
+[data-look='score'] .lock-audio {
+  border-width: 2px;
+}
