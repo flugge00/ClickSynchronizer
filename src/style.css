@@ -179,13 +179,14 @@ input[type='range'] {
 
 .layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding-bottom: calc(24px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 860px) {
   .layout {
-    grid-template-columns: 1.25fr 1fr;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     align-items: start;
     padding-top: 12px;
   }
@@ -315,6 +316,7 @@ input[type='range'] {
 
 .metro {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -583,6 +585,7 @@ input[type='range'] {
 
 .setlist {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -812,6 +815,7 @@ kbd {
 
 .session > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -1720,4 +1724,61 @@ html.focus-mode .bar {
   font-weight: 600;
   color: var(--muted);
   text-align: right;
+}
+
+/* Phones: tempo controls get their own row so nothing overlaps. */
+@media (max-width: 480px) {
+  .focus-bar {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  .focus-tempo {
+    order: -1;
+    flex: 1 0 100%;
+    gap: 16px;
+  }
+
+  #focusPlay {
+    flex: 1;
+  }
+}
+
+/* The home-screen row has a long title; let it wrap instead of truncating. */
+#installField .calib-summary strong {
+  white-space: normal;
+}
+
+/* Phones: the header holds a logo, status pill and five buttons, so tighten it. */
+@media (max-width: 480px) {
+  .bar {
+    gap: 6px;
+  }
+
+  .status {
+    padding: 6px 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .status {
+    flex: none;
+  }
+
+  .bar .icon-btn {
+    flex: none;
+    width: 38px;
+    height: 38px;
+  }
+}
+
+/* Very small phones: drop the logo so the status pill and buttons fit on one row. */
+@media (max-width: 380px) {
+  .brand {
+    display: none;
+  }
+
+  .bar {
+    justify-content: space-between;
+  }
 }

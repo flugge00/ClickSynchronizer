@@ -1038,14 +1038,47 @@ function saveSongs() {
   renderSetlist();
 }
 
-function addSongs(songs: Song[]) {
-  if (!songs.length) return showToast('No songs found');
-  const fresh = songs.filter((s, i) => !prefs.songs.some((o) => sameSong(o, s)) && songs.findIndex((o) => sameSong(o, s)) === i);
-  const added = fresh.slice(0, MAX_SONGS - prefs.songs.length);
-  prefs.songs.push(...added);
+// The setlist as it was before the last import, kept on this device so it can be brought back.
+const BACKUP_KEY = 'clicksync-setlist-backup';
+function readBackup(): Song[] {
+  try {
+    return cleanSongs(JSON.parse(localStorage.getItem(BACKUP_KEY) ?? '[]'));
+  } catch {
+    return [];
+  }
+}
+function writeBackup(songs: Song[]) {
+  try {
+    if (songs.length) localStorage.setItem(BACKUP_KEY, JSON.stringify(songs));
+    else localStorage.removeItem(BACKUP_KEY);
+  } catch {}
+}
+
+/** Makes the setlist exactly these songs, in this order. Returns the songs that were replaced. */
+function setSetlist(songs: Song[]): Song[] {
+  const before = prefs.songs;
+  const loaded = before[prefs.song]?.name;
+  prefs.songs = songs.slice(0, MAX_SONGS);
+  prefs.song = loaded ? prefs.songs.findIndex((s) => s.name === loaded) : -1;
+  confirmDelete = -1;
   saveSongs();
-  if (added.length) showToast(`Added ${added.length} song${added.length === 1 ? '' : 's'} to your setlist`);
-  else showToast(fresh.length ? `The setlist is full (${MAX_SONGS} songs)` : 'Those songs are already in your setlist');
+  return before;
+}
+
+/** Importing a file or opening a link makes the setlist exactly the imported songs, in their order. */
+function replaceSetlist(songs: Song[]) {
+  if (!songs.length) return showToast('No songs found');
+  const before = setSetlist(songs);
+  // Importing the same list again must not push the real previous list out of the backup.
+  if (before.length && JSON.stringify(before) !== JSON.stringify(prefs.songs)) writeBackup(before);
+  showToast(`Setlist replaced with ${prefs.songs.length} song${prefs.songs.length === 1 ? '' : 's'}`);
+}
+
+function restoreSetlist() {
+  const backup = readBackup();
+  if (!backup.length) return;
+  writeBackup(setSetlist(backup));
+  showToast(`Restored ${prefs.songs.length} song${prefs.songs.length === 1 ? '' : 's'}`);
 }
 
 let setlistKey = '';
@@ -1063,6 +1096,7 @@ function renderSetlist() {
   editBtn.textContent = editingSetlist ? 'Done' : 'Edit';
   editBtn.setAttribute('aria-pressed', String(editingSetlist));
   $('setlistTools').hidden = !editingSetlist;
+  $('restoreSetlist').hidden = !editingSetlist || !readBackup().length;
   $('saveSong').hidden = editingSetlist || namingSong;
   $('songForm').hidden = editingSetlist || !namingSong;
   $<HTMLButtonElement>('saveSong').disabled = prefs.songs.length >= MAX_SONGS;
@@ -1202,7 +1236,7 @@ $('setlistEdit').addEventListener('click', () => {
   renderSetlist();
 });
 
-// Sharing: as a link (fits a band chat) or as a file. Importing always adds to the list, never replaces it.
+// Sharing: as a link (fits a band chat) or as a file. Importing a file or opening a link replaces the whole list; the old one is kept so it can be restored.
 const setlistUrl = () => `${location.origin}${location.pathname}#/setlist/${encodeSetlist(prefs.songs)}`;
 $('shareSetlist').addEventListener('click', async () => {
   const url = setlistUrl();
@@ -1222,6 +1256,7 @@ $('exportSetlist').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 });
 const setlistFileInput = $<HTMLInputElement>('setlistFile');
+$('restoreSetlist').addEventListener('click', restoreSetlist);
 $('importSetlist').addEventListener('click', () => setlistFileInput.click());
 setlistFileInput.addEventListener('change', async () => {
   const file = setlistFileInput.files?.[0];
@@ -1231,7 +1266,7 @@ setlistFileInput.addEventListener('change', async () => {
   try {
     songs = parseSetlistFile(await file.text());
   } catch {}
-  addSongs(songs);
+  replaceSetlist(songs);
 });
 
 /** Opened from a shared setlist link: adds its songs and clears the link from the address bar. */
@@ -1239,7 +1274,7 @@ function openSetlistLink() {
   const data = location.hash.match(/^#\/setlist\/([\w-]+)$/)?.[1];
   if (!data) return;
   history.replaceState(null, '', location.pathname);
-  addSongs(decodeSetlist(data));
+  replaceSetlist(decodeSetlist(data));
 }
 
 // ---------- mute ----------
@@ -1589,7 +1624,7 @@ function renderCalibWarn() {
   const show = needed && !snoozed && $('latencyWarn').hidden;
   $('calibWarn').hidden = !show;
   if (show) {
-    $('calibWarnText').textContent = `"${profile().name}" isn't calibrated yet, so your click may be off from the others'.`;
+    $('calibWarnText').textContent = `"${profile().name}" isn't calibrated yet, so your click may be off from the others.`;
   }
 }
 
